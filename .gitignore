@@ -1,0 +1,59 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# SQLite databases & runtime data
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Generated reports
+reports/
+*.pdf
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local diagnostic backups
+backup_compiler_diagnostics/
+
+# Private credentials
+*.pem
+*.key
+.streamlit/secrets.toml
+secrets/
+
+# Local backups and logs
+backup_*/
+*.log
+.coverage
+htmlcov/
+
+# Temporary project analysis and GitHub update artifacts
+_github_update/
+*.zip
+*.backup
+app.py.backup
+analyze_project.py
+analyze_quality.py
+code_improvement.py
+repository_architecture.py
