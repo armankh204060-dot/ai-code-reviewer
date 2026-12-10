@@ -63,17 +63,25 @@ def _request(url: str, token: str = "") -> bytes:
             ) from exc
         if exc.code == 401 or exc.code == 403:
             raise GitHubRepositoryError(
-                "GitHub access denied/rate limit. Private repo ke liye read-only Contents permission wala token do."
+
+                "GitHub access denied/rate limit. Private repo ke liye "
+                "read-only Contents permission wala token do."
+
             ) from exc
         raise GitHubRepositoryError(f"GitHub request failed (HTTP {exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise GitHubRepositoryError("GitHub se connect nahi ho paya. Internet check karo.") from exc
     if len(data) > _MAX_ARCHIVE_BYTES:
-        raise GitHubRepositoryError("Repository archive 15 MB se bada hai; limit ke andar repo use karo.")
+        raise GitHubRepositoryError(
+            "Repository archive 15 MB se bada hai; "
+            "limit ke andar repo use karo."
+        )
     return data
 
 
-def download_repository_sources(url: str, token: str = "") -> tuple[list[tuple[str, str]], dict[str, int]]:
+def download_repository_sources(
+    url: str, token: str = ""
+) -> tuple[list[tuple[str, str]], dict[str, int]]:
     """Return bounded UTF-8 source files; never extracts files to disk or executes code."""
     owner, repo = parse_github_url(url)
     api_base = f"https://api.github.com/repos/{owner}/{repo}"

@@ -1,3 +1,4 @@
+
 """Application configuration loaded safely from environment variables."""
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ class AppConfig(BaseModel):
     gemini_api_key: str | None = Field(default=None, repr=False)
     gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     gemini_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    gemini_chunk_bytes: int = Field(default=32_768, ge=1_024, le=65_536)
     app_db_path: Path = Field(default=Path("data/reviews.db"))
 
     # Fail-closed default: Docker execution stays disabled unless explicitly enabled.
@@ -105,6 +107,7 @@ class AppConfig(BaseModel):
             "has_gemini_api_key": self.has_gemini_api_key,
             "gemini_model": self.gemini_model,
             "gemini_timeout_seconds": self.gemini_timeout_seconds,
+            "gemini_chunk_bytes": self.gemini_chunk_bytes,
             "app_db_path": str(self.app_db_path),
             "docker_enabled": self.docker_enabled,
             "docker_image": self.docker_image,
@@ -140,6 +143,9 @@ def load_config(env_file: Path | str | None = None, *, override: bool = False) -
         gemini_model=raw_model,
         gemini_timeout_seconds=_parse_int(
             os.getenv("GEMINI_TIMEOUT_SECONDS"), 30, "GEMINI_TIMEOUT_SECONDS"
+        ),
+        gemini_chunk_bytes=_parse_int(
+            os.getenv("GEMINI_CHUNK_BYTES"), 32_768, "GEMINI_CHUNK_BYTES"
         ),
         app_db_path=Path(raw_db_path),
         docker_enabled=_parse_bool(os.getenv("DOCKER_ENABLED"), False, "DOCKER_ENABLED"),

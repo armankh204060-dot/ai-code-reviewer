@@ -1,3 +1,4 @@
+
 """Advisory Gemini review of untrusted source code."""
 
 from __future__ import annotations
@@ -31,8 +32,12 @@ demonstrable efficiency. Do not make unsupported performance claims.
 
 Findings are hypotheses, not guaranteed facts. Proposed code is illustrative
 only and must never be executed automatically.
+
+When reviewing a chunk, analyze only the supplied chunk. Do not invent
+missing context or claim to have reviewed code that was not supplied.
 Return only the requested JSON response.
 """
+
 _SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization\s*[:=]\s*)[^\r\n,;]+"),
     re.compile(r"(?i)(x-goog-api-key\s*[:=]\s*)[^\s,;]+"),
@@ -44,7 +49,9 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]+=*"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
 )
+
 _STATUS_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
 _HTTP_ERROR_MESSAGES = {
     400: "The Gemini request was invalid.",
     401: "Gemini authentication failed.",
@@ -110,7 +117,7 @@ class GeminiCodeReviewer:
         source_code: str,
         filename: str = "submission.py",
     ) -> AIReviewResult:
-        """Review bounded user code and return advisory findings without running it."""
+        """Review bounded user code in chunks without executing it."""
         try:
             submission = validate_submission(
                 source_code,
@@ -130,6 +137,15 @@ class GeminiCodeReviewer:
                 "GEMINI_API_KEY is not configured; AI review was not generated.",
             )
 
+        chunk_size = self.config.gemini_chunk_bytes
+        chunks = _split_source(submission.source_code, chunk_size)
+
+        if not chunks:
+            return self._failure(
+                MetricStatus.FAILED,
+                "No source code was available for AI review.",
+            )
+
         try:
             if self._client is None:
                 self._client = genai.Client(
@@ -139,68 +155,165 @@ class GeminiCodeReviewer:
                         retry_options=types.HttpRetryOptions(attempts=1),
                     ),
                 )
-            response = self._client.models.generate_content(
-                model=self.config.gemini_model,
-                contents=json.dumps(
-                    {
-                        "filename": submission.filename,
-                        "source_code": submission.source_code,
-                    },
-                    ensure_ascii=False,
-                ),
-                config=types.GenerateContentConfig(
-                    system_instruction=_SYSTEM_INSTRUCTION,
-                    response_mime_type="application/json",
-                    response_json_schema=_gemini_response_json_schema(),
-                    temperature=0.2,
-                ),
-            )
+
+            payloads: list[_ReviewPayload] = []
+
+            for index, (chunk, start_line, end_line) in enumerate(chunks, start=1):
+                request_payload = {
+                    "filename": submission.filename,
+                    "source_code": chunk,
+                }
+
+                if len(chunks) > 1:
+                    request_payload.update({
+                        "chunk_number": index,
+                        "total_chunks": len(chunks),
+                        "start_line": start_line,
+                        "end_line": end_line,
+                        "review_note": (
+                            "This is one part of a larger source file. "
+                            "Review only this part. Do not assume that "
+                            "other chunks have been reviewed."
+                        ),
+                    })
+
+                response = self._client.models.generate_content(
+                    model=self.config.gemini_model,
+                    contents=json.dumps(request_payload, ensure_ascii=False),
+                    config=types.GenerateContentConfig(
+                        system_instruction=_SYSTEM_INSTRUCTION,
+                        response_mime_type="application/json",
+                        response_json_schema=_gemini_response_json_schema(),
+                        temperature=0.2,
+                    ),
+                )
+
+                response_text = response.text
+                if not response_text or not response_text.strip():
+                    return self._failure(
+                        MetricStatus.FAILED,
+                        (
+                            "The AI provider returned an empty or invalid "
+                            "review response. The complete review could "
+                            "not be generated."
+                        ),
+                    )
+
+                try:
+                    payload = _ReviewPayload.model_validate_json(response_text)
+                except ValidationError:
+                    return self._failure(
+                        MetricStatus.FAILED,
+                        (
+                            "The AI provider returned an empty or invalid "
+                            "review response. The complete review could "
+                            "not be generated."
+                        ),
+                    )
+
+                payloads.append(payload)
+
         except errors.APIError as exc:
             return self._api_failure(exc)
         except (TimeoutException, TimeoutError):
             return self._failure(
                 MetricStatus.UNAVAILABLE,
-                f"Gemini request timed out after {self.config.gemini_timeout_seconds} seconds.",
+                (
+                    "A Gemini chunk request timed out after "
+                    f"{self.config.gemini_timeout_seconds} seconds. "
+                    "The complete review could not be generated."
+                ),
             )
         except OSError:
             return self._failure(
                 MetricStatus.UNAVAILABLE,
-                "Gemini could not be reached; check the network and try again.",
+                (
+                    "Gemini could not be reached; check the network and try again. "
+                    "The complete review could not be generated."
+                ),
             )
 
-        response_text = response.text
-        if not response_text or not response_text.strip():
-            return self._failure(
-                MetricStatus.FAILED,
-                "Gemini returned an empty or invalid review response.",
+        return self._merge_payloads(payloads, len(chunks))
+
+    def _merge_payloads(
+        self,
+        payloads: list[_ReviewPayload],
+        total_chunks: int,
+    ) -> AIReviewResult:
+        """Merge chunk results and remove duplicate findings."""
+        summaries = _unique_strings(
+            [payload.summary for payload in payloads]
+        )
+        explanations = _unique_strings(
+            [payload.code_explanation for payload in payloads]
+        )
+
+        strengths = _unique_strings(
+            [item for payload in payloads for item in payload.strengths]
+        )
+        potential_bugs = _unique_strings(
+            [item for payload in payloads for item in payload.potential_bugs]
+        )
+        quality_issues = _unique_strings(
+            [item for payload in payloads for item in payload.code_quality_issues]
+        )
+        improvements = _unique_strings(
+            [item for payload in payloads for item in payload.improvements]
+        )
+        security_notes = _unique_strings(
+            [item for payload in payloads for item in payload.security_notes]
+        )
+
+        suggestions: list[AICodeSuggestion] = []
+        seen_suggestions: set[tuple[str, str, str]] = set()
+
+        for payload in payloads:
+            for suggestion in payload.code_suggestions:
+                key = (
+                    _normalize_text(suggestion.title),
+                    _normalize_text(suggestion.rationale),
+                    _normalize_text(suggestion.code),
+                )
+                if key in seen_suggestions:
+                    continue
+
+                seen_suggestions.add(key)
+                suggestions.append(
+                    AICodeSuggestion(
+                        title=suggestion.title,
+                        rationale=suggestion.rationale,
+                        code=suggestion.code,
+                    )
+                )
+
+        summary = "\n\n".join(summaries)
+        explanation = "\n\n".join(explanations)
+
+        if total_chunks > 1:
+            summary = (
+                f"Large-code review completed across {total_chunks} chunks. "
+                "Each chunk was reviewed separately. "
+                "Cross-chunk relationships may not be fully detected.\n\n"
+                f"{summary}"
             )
-        try:
-            payload = _ReviewPayload.model_validate_json(response_text)
-        except ValidationError:
-            return self._failure(
-                MetricStatus.FAILED,
-                "Gemini returned an empty or invalid review response.",
+            explanation = (
+                "The source was divided into separate chunks for review. "
+                "Some relationships between distant sections may be missed.\n\n"
+                f"{explanation}"
             )
 
         return AIReviewResult(
             status=MetricStatus.ESTIMATED,
             is_ai_generated=True,
             model_name=self.config.gemini_model,
-            summary=payload.summary,
-            code_explanation=payload.code_explanation,
-            strengths=payload.strengths,
-            potential_bugs=payload.potential_bugs,
-            code_quality_issues=payload.code_quality_issues,
-            improvements=payload.improvements,
-            security_notes=payload.security_notes,
-            code_suggestions=[
-                AICodeSuggestion(
-                    title=suggestion.title,
-                    rationale=suggestion.rationale,
-                    code=suggestion.code,
-                )
-                for suggestion in payload.code_suggestions
-            ],
+            summary=summary,
+            code_explanation=explanation,
+            strengths=strengths,
+            potential_bugs=potential_bugs,
+            code_quality_issues=quality_issues,
+            improvements=improvements,
+            security_notes=security_notes,
+            code_suggestions=suggestions,
         )
 
     def _failure(self, status: MetricStatus, message: str) -> AIReviewResult:
@@ -213,6 +326,7 @@ class GeminiCodeReviewer:
     def _api_failure(self, exc: errors.APIError) -> AIReviewResult:
         code = exc.code if isinstance(exc.code, int) else None
         provider_status = exc.status if isinstance(exc.status, str) else None
+
         if not provider_status or not _STATUS_PATTERN.fullmatch(provider_status):
             provider_status = {
                 400: "INVALID_ARGUMENT",
@@ -220,19 +334,34 @@ class GeminiCodeReviewer:
                 403: "PERMISSION_DENIED",
                 404: "NOT_FOUND",
                 429: "RESOURCE_EXHAUSTED",
-            }.get(code, "INTERNAL" if code is not None and code >= 500 else "API_ERROR")
+            }.get(
+                code,
+                "INTERNAL" if code is not None and code >= 500 else "API_ERROR",
+            )
 
         if code == 429 or (code is not None and code >= 500):
             result_status = MetricStatus.UNAVAILABLE
         else:
             result_status = MetricStatus.FAILED
 
-        explanation = _HTTP_ERROR_MESSAGES.get(code, "Gemini returned an API error.")
-        diagnostics = [f"HTTP {code}" if code is not None else "Gemini API error"]
-        diagnostics.append(provider_status)
-        provider_message = _sanitize_provider_message(exc.message or "", self.config.gemini_api_key)
+        explanation = _HTTP_ERROR_MESSAGES.get(
+            code,
+            "Gemini returned an API error.",
+        )
+
+        diagnostics = [
+            f"HTTP {code}" if code is not None else "Gemini API error",
+            provider_status,
+        ]
+
+        provider_message = _sanitize_provider_message(
+            exc.message or "",
+            self.config.gemini_api_key,
+        )
+
         if provider_message:
             diagnostics.append(provider_message)
+
         return AIReviewResult(
             status=result_status,
             model_name=self.config.gemini_model,
@@ -242,26 +371,112 @@ class GeminiCodeReviewer:
         )
 
 
+def _split_source(
+    source: str,
+    max_bytes: int,
+) -> list[tuple[str, int, int]]:
+    """Split source into UTF-8-safe chunks without exceeding the byte limit."""
+    if max_bytes < 1:
+        raise ValueError("Chunk size must be positive.")
+
+    chunks: list[tuple[str, int, int]] = []
+    current: list[str] = []
+    current_bytes = 0
+    current_start_line = 1
+    current_end_line = 1
+    line_number = 1
+
+    for character in source:
+        character_bytes = len(character.encode("utf-8"))
+
+        if current and current_bytes + character_bytes > max_bytes:
+            chunks.append(
+                (
+                    "".join(current),
+                    current_start_line,
+                    current_end_line,
+                )
+            )
+            current = []
+            current_bytes = 0
+            current_start_line = line_number
+
+        if not current:
+            current_start_line = line_number
+
+        current.append(character)
+        current_bytes += character_bytes
+        current_end_line = line_number
+
+        if character == "\n":
+            line_number += 1
+
+    if current:
+        chunks.append(
+            (
+                "".join(current),
+                current_start_line,
+                current_end_line,
+            )
+        )
+
+    return chunks
+
+
+def _normalize_text(value: str) -> str:
+    """Normalize text for duplicate detection."""
+    return " ".join(value.split()).casefold()
+
+
+def _unique_strings(values: list[str]) -> list[str]:
+    """Keep non-empty strings in original order and remove duplicates."""
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for value in values:
+        normalized = _normalize_text(value)
+        if not normalized or normalized in seen:
+            continue
+
+        seen.add(normalized)
+        result.append(value)
+
+    return result
+
+
 def _gemini_response_json_schema() -> dict[str, object]:
     """Return a validation-complete schema without unsupported Pydantic extras."""
     schema = _ReviewPayload.model_json_schema()
     pending: list[object] = [schema]
+
     while pending:
         value = pending.pop()
+
         if isinstance(value, dict):
             value.pop("additionalProperties", None)
             value.pop("additional_properties", None)
             pending.extend(value.values())
+
         elif isinstance(value, list):
             pending.extend(value)
+
     return schema
 
 
-def _sanitize_provider_message(message: str, api_key: str | None) -> str:
+def _sanitize_provider_message(
+    message: str,
+    api_key: str | None,
+) -> str:
     """Bound provider diagnostics and remove credential-shaped values."""
     sanitized = " ".join(message.split())
+
     if api_key:
         sanitized = sanitized.replace(api_key, "[REDACTED]")
+
     for pattern in _SECRET_PATTERNS:
-        sanitized = pattern.sub(r"\1[REDACTED]" if pattern.groups else "[REDACTED]", sanitized)
+        sanitized = pattern.sub(
+            r"\1[REDACTED]" if pattern.groups else "[REDACTED]",
+            sanitized,
+        )
+
     return sanitized[:500]

@@ -10,7 +10,6 @@ from src.ai import GeminiCodeReviewer
 from src.analyzers import ASTAnalyzer, ComplexityEstimator, RadonAnalyzer, RuffAnalyzer
 from src.config import AppConfig
 from src.languages.compiler_analyzer import CompilerAnalyzer
-from src.security_analyzer import SecurityAnalyzer
 from src.models import (
     AIReviewResult,
     ASTAnalysisResult,
@@ -24,6 +23,7 @@ from src.models import (
 )
 from src.sandbox import DockerSandboxRunner
 from src.scoring import ScoringEngine
+from src.security_analyzer import SecurityAnalyzer
 from src.storage import ReviewRecord, SQLiteReviewRepository
 from src.validators import validate_submission
 

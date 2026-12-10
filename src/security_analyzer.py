@@ -10,7 +10,6 @@ from src.models import (
     Severity,
 )
 
-
 SECRET_PATTERNS = [
     (
         r"""(?i)(api[_-]?key|secret|password|token)\s*=\s*['"][^'"]{8,}['"]""",

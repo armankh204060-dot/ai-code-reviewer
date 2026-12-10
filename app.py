@@ -681,7 +681,10 @@ def _render_github_repository_review(
         )
         token = st.text_input(
             "GitHub token (private repo only)", type="password",
-            help="Fine-grained token mein selected repository ke liye Contents: Read-only permission do. Token save nahi hota.",
+            help=(
+                "Fine-grained token mein selected repository ke liye "
+                "Contents: Read-only permission do. Token save nahi hota."
+            ),
             key="github_repo_token",
         )
         if st.button("Fetch & Analyze Repository", type="primary", key="github_repo_analyze"):

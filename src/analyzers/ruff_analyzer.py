@@ -41,6 +41,8 @@ class RuffAnalyzer:
             completed = subprocess.run(
                 command,
                 input=source_code,
+        encoding="utf-8",
+        errors="replace",
                 capture_output=True,
                 text=True,
                 check=False,
