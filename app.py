@@ -1,4 +1,4 @@
-"""Premium Streamlit dashboard for the AI Code Reviewer."""
+﻿"""Premium Streamlit dashboard for the AI Code Reviewer."""
 
 from __future__ import annotations
 
@@ -40,14 +40,336 @@ _PAGE_ICONS = {
 }
 
 
+
+
+
+def _apply_premium_overrides(dark: bool = False) -> None:
+    """Apply a consistent premium light/dark theme across the application."""
+    if dark:
+        bg = "#0b1120"
+        surface = "#111c2e"
+        soft = "#17243a"
+        text = "#e8eef8"
+        muted = "#9aa9bd"
+        border = "#293950"
+        accent = "#38bdf8"
+        shadow = "0 12px 30px rgba(0,0,0,.22)"
+        header = "rgba(11,17,32,.94)"
+        sidebar = "linear-gradient(180deg,#101a2b 0%,#0c1525 100%)"
+        dark_css = """
+        [data-testid="stAppViewContainer"] {
+            background:
+                radial-gradient(ellipse at 5% 0%,rgba(56,189,248,.07),transparent 34%),
+                radial-gradient(ellipse at 95% 0%,rgba(139,92,246,.06),transparent 30%),
+                var(--aicr-bg) !important;
+        }
+        [data-testid="stSidebar"] * { color:var(--aicr-text) !important; }
+        [data-testid="stMarkdownContainer"],
+        [data-testid="stMarkdownContainer"] p,
+        [data-testid="stMarkdownContainer"] li,
+        label, h1, h2, h3, h4, p, span {
+            color:var(--aicr-text);
+        }
+        [data-testid="stCaptionContainer"],
+        [data-testid="stCaptionContainer"] * {
+            color:var(--aicr-muted) !important;
+        }
+        [data-testid="stVerticalBlockBorderWrapper"],
+        [data-testid="stMetric"],
+        [data-testid="stExpander"],
+        [data-testid="stDataFrame"],
+        [data-testid="stTable"] {
+            background:var(--aicr-surface) !important;
+            border-color:var(--aicr-border) !important;
+            color:var(--aicr-text) !important;
+        }
+        [data-testid="stMetricLabel"],
+        [data-testid="stMetricValue"],
+        [data-testid="stMetricValue"] * {
+            color:var(--aicr-text) !important;
+        }
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stTextInput"] input,
+        [data-testid="stNumberInput"] input,
+        [data-testid="stDateInput"] input,
+        [data-baseweb="select"] > div,
+        [data-baseweb="input"] > div {
+            background:#0c1728 !important;
+            color:var(--aicr-text) !important;
+            border-color:var(--aicr-border) !important;
+        }
+        [data-testid="stTextArea"] textarea::placeholder,
+        [data-testid="stTextInput"] input::placeholder {
+            color:#8191a8 !important;
+        }
+        [data-testid="stFileUploaderDropzone"] {
+            background:var(--aicr-soft) !important;
+            border-color:#3a5874 !important;
+        }
+        [data-testid="stFileUploaderDropzone"] * {
+            color:var(--aicr-text) !important;
+        }
+        [data-testid="stTabs"] button {
+            color:var(--aicr-muted) !important;
+        }
+        [data-testid="stTabs"] button[aria-selected="true"] {
+            color:var(--aicr-accent) !important;
+            border-color:var(--aicr-accent) !important;
+        }
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary * {
+            color:var(--aicr-text) !important;
+        }
+        [data-testid="stAlert"] {
+            background:var(--aicr-soft) !important;
+            color:var(--aicr-text) !important;
+        }
+        [data-testid="stHeader"] {
+            background:var(--aicr-bg) !important;
+        }
+        [data-testid="stToolbar"] { background:transparent; }
+        [data-testid="stDataFrame"] *,
+        [data-testid="stTable"] * {
+            color:var(--aicr-text);
+        }
+        div.stButton > button,
+        div.stDownloadButton > button,
+        [data-testid="stFormSubmitButton"] button {
+            background:var(--aicr-soft) !important;
+            color:var(--aicr-text) !important;
+            border-color:var(--aicr-border) !important;
+        }
+        div.stButton > button[kind="primary"],
+        div.stDownloadButton > button[kind="primary"] {
+            background:linear-gradient(110deg,#0284c7,#2563eb) !important;
+            color:#fff !important;
+            border-color:#0284c7 !important;
+        }
+        [data-testid="stSidebar"] div.stButton > button[kind="primary"] {
+            background:linear-gradient(100deg,#12334a,#1c2d4a) !important;
+            color:#7dd3fc !important;
+            border-color:#24516b !important;
+        }
+        [data-testid="stSidebar"] div.stButton > button:hover {
+            background:var(--aicr-soft) !important;
+            border-color:var(--aicr-border) !important;
+        }
+        hr { border-color:var(--aicr-border) !important; }
+        """
+    else:
+        bg = "#f5f8f7"
+        surface = "#ffffff"
+        soft = "#f8fbfa"
+        text = "#172b25"
+        muted = "#71827b"
+        border = "#e5ece9"
+        accent = "#078b68"
+        shadow = "0 10px 30px rgba(24,55,43,.055)"
+        header = "rgba(245,248,247,.88)"
+        sidebar = "linear-gradient(180deg,#ffffff 0%,#f9fcfa 100%)"
+        dark_css = """
+        [data-testid="stAppViewContainer"] {
+            background:
+                radial-gradient(ellipse at 4% 0%,rgba(7,139,104,.055),transparent 32%),
+                radial-gradient(ellipse at 96% 2%,rgba(118,87,214,.045),transparent 28%),
+                var(--aicr-bg) !important;
+        }
+        [data-testid="stSidebar"] * { color:var(--aicr-text); }
+        [data-testid="stVerticalBlockBorderWrapper"],
+        [data-testid="stMetric"],
+        [data-testid="stExpander"] {
+            background:var(--aicr-surface);
+            border-color:var(--aicr-border);
+        }
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stTextInput"] input,
+        [data-testid="stNumberInput"] input,
+        [data-testid="stDateInput"] input,
+        [data-baseweb="select"] > div {
+            background:#fff;
+            color:var(--aicr-text);
+            border-color:var(--aicr-border);
+        }
+        [data-testid="stFileUploaderDropzone"] {
+            background:#f8fcf9;
+            border-color:#b9d8c9;
+        }
+        """
+    css = """
+    <style>
+    :root {
+        color-scheme: __SCHEME__;
+        --aicr-bg:__BG__;
+        --aicr-surface:__SURFACE__;
+        --aicr-soft:__SOFT__;
+        --aicr-text:__TEXT__;
+        --aicr-muted:__MUTED__;
+        --aicr-border:__BORDER__;
+        --aicr-accent:__ACCENT__;
+        --aicr-shadow:__SHADOW__;
+    }
+    html, body, [class*="css"], button, input, textarea {
+        font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+    }
+    [data-testid="stAppViewContainer"] {
+        background:var(--aicr-bg);
+        color:var(--aicr-text);
+    }
+    [data-testid="stHeader"] {
+        background:__HEADER__;
+    }
+    [data-testid="stSidebar"] {
+        background:__SIDEBAR__;
+        border-right:1px solid var(--aicr-border);
+    }
+    .block-container {
+        max-width:1500px;
+        padding:2rem 2.5rem 3rem;
+    }
+    h1,h2,h3,h4 {
+        color:var(--aicr-text);
+        letter-spacing:-.035em;
+        font-weight:750;
+    }
+    h1 { font-size:clamp(2rem,3vw,2.7rem) !important; }
+    h2 { font-size:clamp(1.4rem,2vw,1.8rem) !important; }
+    p,li,label { color:var(--aicr-text); }
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] * {
+        color:var(--aicr-muted) !important;
+    }
+    [data-testid="stMetric"],
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        border:1px solid var(--aicr-border);
+        border-radius:16px;
+        box-shadow:var(--aicr-shadow);
+        transition:transform .2s ease,box-shadow .2s ease;
+    }
+    [data-testid="stMetric"]:hover,
+    [data-testid="stVerticalBlockBorderWrapper"]:hover {
+        transform:translateY(-2px);
+        box-shadow:0 14px 32px rgba(20,50,40,.09);
+    }
+    [data-testid="stMetric"] {
+        min-height:112px;
+        padding:1rem 1.1rem;
+    }
+    [data-testid="stMetricLabel"] {
+        color:var(--aicr-muted) !important;
+        font-weight:600;
+    }
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricValue"] * {
+        color:var(--aicr-text) !important;
+        font-weight:800 !important;
+    }
+    div.stButton > button,
+    div.stDownloadButton > button,
+    [data-testid="stFormSubmitButton"] button {
+        min-height:2.6rem;
+        border-radius:11px;
+        font-weight:650;
+        transition:all .18s ease;
+    }
+    div.stButton > button:hover,
+    div.stDownloadButton > button:hover {
+        transform:translateY(-2px);
+        border-color:var(--aicr-accent);
+        box-shadow:0 7px 18px rgba(7,139,104,.12);
+    }
+    div.stButton > button[kind="primary"],
+    div.stDownloadButton > button[kind="primary"] {
+        background:linear-gradient(110deg,#078b68,#0b9b78);
+        color:#fff;
+        border:1px solid #078b68;
+    }
+    [data-testid="stSidebar"] div.stButton > button {
+        width:100%;
+        min-height:2.7rem;
+        justify-content:flex-start;
+        text-align:left;
+        border:1px solid transparent;
+        background:transparent;
+        box-shadow:none;
+    }
+    [data-testid="stSidebar"] div.stButton > button:hover {
+        background:var(--aicr-soft);
+        border-color:var(--aicr-border);
+        transform:translateX(2px);
+    }
+    [data-testid="stTextArea"] textarea,
+    [data-testid="stTextInput"] input,
+    [data-testid="stNumberInput"] input,
+    [data-testid="stDateInput"] input,
+    [data-baseweb="select"] > div {
+        border-radius:10px;
+        border-color:var(--aicr-border);
+    }
+    [data-testid="stTextArea"] textarea {
+        font-family:"Cascadia Code","JetBrains Mono",Consolas,monospace;
+        font-size:.91rem;
+        line-height:1.65;
+    }
+    [data-testid="stExpander"] {
+        border:1px solid var(--aicr-border);
+        border-radius:13px;
+    }
+    [data-testid="stTabs"] button { font-weight:650; }
+    [data-testid="stAlert"] { border-radius:12px; }
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"] {
+        border:1px solid var(--aicr-border);
+        border-radius:12px;
+        overflow:hidden;
+    }
+    [data-testid="stMainBlockContainer"] {
+        animation:aicrFadeIn .35s ease both;
+    }
+    @keyframes aicrFadeIn {
+        from { opacity:0; transform:translateY(7px); }
+        to { opacity:1; transform:translateY(0); }
+    }
+    @media(max-width:900px) {
+        .block-container { padding:1.2rem 1rem 2rem; }
+    }
+    @media(prefers-reduced-motion:reduce) {
+        *,*::before,*::after {
+            animation-duration:.01ms !important;
+            transition-duration:.01ms !important;
+        }
+    }
+    __DARK_CSS__
+    </style>
+    """
+    replacements = {
+        "__SCHEME__": "dark" if dark else "light",
+        "__BG__": bg,
+        "__SURFACE__": surface,
+        "__SOFT__": soft,
+        "__TEXT__": text,
+        "__MUTED__": muted,
+        "__BORDER__": border,
+        "__ACCENT__": accent,
+        "__SHADOW__": shadow,
+        "__HEADER__": header,
+        "__SIDEBAR__": sidebar,
+        "__DARK_CSS__": dark_css,
+    }
+    for key, value in replacements.items():
+        css = css.replace(key, value)
+    st.markdown(css, unsafe_allow_html=True)
+
+
 def main() -> None:
     st.set_page_config(
         page_title="AI Code Reviewer",
-        page_icon="🔎",
+        page_icon="ðŸ”Ž",
         layout="wide",
         initial_sidebar_state="expanded",
     )
     _apply_theme()
+    _apply_premium_overrides(st.session_state.get("aicr_dark_mode", False))
+    _apply_hybrid_shell()
     if "pending_navigation" in st.session_state:
         st.session_state["navigation"] = st.session_state.pop("pending_navigation")
 
@@ -60,6 +382,9 @@ def main() -> None:
         return
 
     page = _render_sidebar(config)
+    if hasattr(st, "sidebar") and hasattr(st.sidebar, "toggle"):
+        with st.sidebar:
+            st.toggle("Dark mode", key="aicr_dark_mode")
     if page == "Dashboard":
         _render_dashboard(application)
     elif page == "Code Analyzer":
@@ -77,304 +402,348 @@ def main() -> None:
 
 
 def _apply_theme() -> None:
+    """Apply the premium light interface and subtle motion system."""
+    st.markdown(
+        """
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        :root {
+            color-scheme: light;
+            --aicr-bg: #f5f8f7;
+            --aicr-surface: #ffffff;
+            --aicr-surface-soft: #f8fbfa;
+            --aicr-border: #e5ece9;
+            --aicr-border-strong: #d5e2dc;
+            --aicr-text: #172b25;
+            --aicr-muted: #71827b;
+            --aicr-green: #078b68;
+            --aicr-green-dark: #067456;
+            --aicr-green-soft: #e8f7f1;
+            --aicr-violet: #7657d6;
+            --aicr-violet-soft: #f1edff;
+            --aicr-shadow: 0 10px 30px rgba(24, 55, 43, .055);
+        }
+        html, body, [class*="css"], button, input, textarea {
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        [data-testid="stAppViewContainer"] {
+            background:
+                radial-gradient(ellipse at 4% 0%, rgba(7,139,104,.055), transparent 32%),
+                radial-gradient(ellipse at 96% 2%, rgba(118,87,214,.045), transparent 28%),
+                var(--aicr-bg);
+            color: var(--aicr-text);
+        }
+        [data-testid="stHeader"] { background: rgba(245,248,247,.82); }
+        [data-testid="stToolbar"] { right: 1rem; }
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #ffffff 0%, #f9fcfa 100%);
+            border-right: 1px solid var(--aicr-border);
+            box-shadow: 5px 0 24px rgba(25,55,44,.025);
+        }
+        [data-testid="stSidebar"] * { color: var(--aicr-text); }
+        .block-container { max-width: 1500px; padding: 2.1rem 2.65rem 3.25rem; }
+        h1, h2, h3, h4 { color: var(--aicr-text); letter-spacing: -.035em; }
+        h1 { font-size: clamp(2rem, 3.1vw, 2.75rem) !important; font-weight: 800 !important; line-height: 1.12; }
+        h2 { font-size: clamp(1.45rem, 2.2vw, 1.85rem) !important; font-weight: 750 !important; }
+        h3 { font-size: 1.16rem !important; font-weight: 700 !important; }
+        p, li, label, [data-testid="stMarkdownContainer"] { color: var(--aicr-text); }
+        [data-testid="stMarkdownContainer"] p { line-height: 1.68; }
+        [data-testid="stCaptionContainer"], .stCaption, [data-testid="stCaptionContainer"] p {
+            color: var(--aicr-muted) !important;
+        }
+        a { color: var(--aicr-green) !important; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+        a:hover { color: var(--aicr-green-dark) !important; }
+        ::selection { background: rgba(7,139,104,.17); color: var(--aicr-text); }
+        [data-testid="stMainBlockContainer"] { animation: aicr-page-enter .42s cubic-bezier(.2,.7,.2,1) both; }
+        [data-testid="stMetric"] {
+            position: relative; overflow: hidden; min-height: 118px;
+            padding: 1.05rem 1.15rem; border: 1px solid var(--aicr-border);
+            border-radius: 17px; background: var(--aicr-surface);
+            box-shadow: var(--aicr-shadow);
+            transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+        }
+        [data-testid="stMetric"]::before {
+            content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
+            background: linear-gradient(180deg, var(--aicr-green), var(--aicr-violet)); opacity: .75;
+        }
+        [data-testid="stMetric"]:hover { transform: translateY(-3px); border-color: #c9ded4; box-shadow: 0 16px 34px rgba(24,55,43,.09); }
+        [data-testid="stMetricLabel"] { color: var(--aicr-muted) !important; font-size: .82rem; font-weight: 600; }
+        [data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+            color: var(--aicr-text) !important; font-size: clamp(1.45rem, 1.9vw, 2rem) !important; font-weight: 800 !important;
+        }
+        div.stButton > button, div.stDownloadButton > button, [data-testid="stFormSubmitButton"] button {
+            min-height: 2.65rem; padding: .55rem 1.05rem; border: 1px solid var(--aicr-border-strong);
+            border-radius: 11px; background: #fff; color: var(--aicr-text); font-weight: 650;
+            transition: transform .18s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease;
+        }
+        div.stButton > button:hover, div.stDownloadButton > button:hover, [data-testid="stFormSubmitButton"] button:hover {
+            transform: translateY(-2px); border-color: #a9d5c3; background: #fbfffd;
+            box-shadow: 0 8px 20px rgba(7,139,104,.10); color: var(--aicr-green-dark);
+        }
+        div.stButton > button:active, div.stDownloadButton > button:active { transform: translateY(0) scale(.985); }
+        div.stButton > button[kind="primary"], div.stDownloadButton > button[kind="primary"] {
+            border: 1px solid var(--aicr-green); color: #fff;
+            background: linear-gradient(110deg, #078b68 0%, #0b9b78 55%, #168e83 100%);
+            box-shadow: 0 7px 18px rgba(7,139,104,.18);
+        }
+        div.stButton > button[kind="primary"]:hover, div.stDownloadButton > button[kind="primary"]:hover {
+            border-color: var(--aicr-green-dark); color: #fff;
+            background: linear-gradient(110deg, #067456, #078b68 65%, #117e75);
+            box-shadow: 0 11px 24px rgba(7,139,104,.23);
+        }
+        [data-testid="stSidebar"] div.stButton > button {
+            width: 100%; justify-content: flex-start; min-height: 2.75rem;
+            border: 1px solid transparent; background: transparent; color: #52645c;
+            text-align: left; box-shadow: none;
+        }
+        [data-testid="stSidebar"] div.stButton > button:hover {
+            transform: translateX(3px); border-color: #e0eee7; background: #f1f8f4; color: var(--aicr-green-dark);
+        }
+        [data-testid="stSidebar"] div.stButton > button[kind="primary"] {
+            border-color: #d8eee4; background: linear-gradient(100deg, #e8f7f0, #f1f7ff);
+            color: var(--aicr-green-dark); box-shadow: inset 3px 0 0 var(--aicr-green);
+        }
+        [data-testid="stTextArea"] textarea, [data-testid="stTextInput"] input {
+            border: 1px solid var(--aicr-border-strong); border-radius: 10px;
+            background: #fff; color: var(--aicr-text); transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        [data-testid="stTextArea"] textarea {
+            font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+            font-size: .91rem; line-height: 1.65; tab-size: 4;
+        }
+        [data-testid="stTextArea"] textarea:focus, [data-testid="stTextInput"] input:focus {
+            border-color: #65b99a; box-shadow: 0 0 0 3px rgba(7,139,104,.10);
+        }
+        [data-baseweb="select"] > div, [data-testid="stDateInput"] input {
+            border-color: var(--aicr-border-strong); border-radius: 10px; background: #fff;
+        }
+        [data-testid="stVerticalBlockBorderWrapper"] {
+            border: 1px solid var(--aicr-border); border-radius: 16px;
+            background: rgba(255,255,255,.88); box-shadow: var(--aicr-shadow);
+            transition: border-color .2s ease, box-shadow .2s ease;
+        }
+        [data-testid="stVerticalBlockBorderWrapper"]:hover { border-color: #d4e5dc; box-shadow: 0 13px 30px rgba(24,55,43,.07); }
+        [data-testid="stExpander"] { border: 1px solid var(--aicr-border); border-radius: 13px; background: #fff; }
+        [data-testid="stExpander"] summary { color: var(--aicr-text); font-weight: 650; }
+        [data-testid="stExpander"] summary:hover { color: var(--aicr-green); }
+        [data-testid="stFileUploaderDropzone"] {
+            border: 1px dashed #b9d8c9; border-radius: 14px; background: #f8fcf9;
+            transition: border-color .2s ease, background .2s ease, transform .2s ease;
+        }
+        [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--aicr-green); background: #f0faf5; transform: translateY(-1px); }
+        [data-testid="stTabs"] button { font-weight: 650; }
+        [data-testid="stTabs"] button[aria-selected="true"] { color: var(--aicr-green-dark) !important; border-bottom-color: var(--aicr-green) !important; }
+        [data-testid="stAlert"] { border-radius: 12px; }
+        [data-testid="stProgress"] > div > div { background: linear-gradient(90deg, var(--aicr-green), #54b89a, var(--aicr-violet)); }
+        [data-testid="stDataFrame"] { border: 1px solid var(--aicr-border); border-radius: 12px; overflow: hidden; }
+        hr { border-color: var(--aicr-border); }
+        .aicr-brand { display:flex; align-items:center; gap:.65rem; padding:.35rem 0 .15rem; color:var(--aicr-text); font-size:1.02rem; font-weight:800; letter-spacing:-.025em; }
+        .aicr-logo-mark {
+            display:inline-flex; width:2.15rem; height:2.15rem; align-items:center; justify-content:center;
+            border:1px solid #cce9dc; border-radius:11px; background:linear-gradient(145deg,#e3f7ed,#eeeaff);
+            color:var(--aicr-green-dark); font-weight:850; box-shadow:0 5px 14px rgba(7,139,104,.09);
+        }
+        .aicr-eyebrow { color:var(--aicr-green); font-size:.72rem; font-weight:800; letter-spacing:.15em; text-transform:uppercase; margin-bottom:.48rem; }
+        .aicr-hero-aside {
+            position:relative; overflow:hidden; min-height:150px; height:100%; display:flex; flex-direction:column;
+            justify-content:center; padding:1.25rem 1.4rem; border:1px solid #dcece4; border-radius:18px;
+            background:radial-gradient(circle at 88% 12%,rgba(118,87,214,.10),transparent 34%),linear-gradient(130deg,#effaf4,#f6f4ff 100%);
+            box-shadow:var(--aicr-shadow);
+        }
+        .aicr-hero-aside::after { content:""; position:absolute; width:130px; height:130px; right:-52px; bottom:-70px; border:1px solid rgba(7,139,104,.13); border-radius:50%; box-shadow:0 0 0 18px rgba(7,139,104,.035),0 0 0 36px rgba(118,87,214,.025); }
+        .aicr-hero-aside strong { color:var(--aicr-text); font-size:.98rem; }
+        .aicr-hero-aside span { color:var(--aicr-muted); font-size:.83rem; }
+        .aicr-status-row { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.45rem .1rem; color:#52645c; font-size:.78rem; }
+        .aicr-status-label { display:flex; align-items:center; gap:.5rem; }
+        .aicr-status-dot { width:.48rem; height:.48rem; border-radius:50%; background:#16a477; box-shadow:0 0 0 4px rgba(22,164,119,.10); animation:aicr-pulse 2.2s ease-in-out infinite; }
+        .aicr-status-dot--off { background:#9aa9a2; box-shadow:none; animation:none; }
+        .aicr-status-value { color:var(--aicr-muted); }
+        .aicr-sidebar-footer { margin-top:1rem; padding-top:.9rem; border-top:1px solid var(--aicr-border); color:#87958e; font-size:.72rem; }
+        .aicr-sidebar-footer span { float:right; color:#65776e; }
+        .aicr-editor-topbar { display:flex; justify-content:space-between; gap:.75rem; margin-bottom:.8rem; color:#71827b; font-family:"Cascadia Code",Consolas,monospace; font-size:.75rem; }
+        .aicr-editor-topbar strong { color:#344b40; font-weight:700; }
+        .aicr-pill { display:inline-flex; align-items:center; gap:.4rem; padding:.3rem .68rem; border:1px solid var(--aicr-border-strong); border-radius:999px; background:#f7faf8; color:#4c6258; font-size:.75rem; font-weight:700; }
+        .aicr-pill--verified { border-color:#bfe7d4; background:#effaf4; color:#087b5c; }
+        .aicr-pill--estimated { border-color:#ddd3ff; background:var(--aicr-violet-soft); color:#6749c4; }
+        .aicr-pill--unavailable, .aicr-pill--disabled { color:#73827b; }
+        .aicr-pill--failed { border-color:#f4c9ce; background:#fff3f4; color:#b63d4b; }
+        .aicr-empty-state { padding:1.5rem; border:1px dashed #cbded3; border-radius:16px; background:linear-gradient(120deg,#fbfefc,#f8f7ff); }
+        .aicr-empty-state strong { color:var(--aicr-text); }
+        .aicr-empty-state p { margin:.35rem 0 0; color:var(--aicr-muted); }
+        .aicr-section-label { color:#71827b; font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin-bottom:.65rem; }
+        @keyframes aicr-page-enter { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes aicr-pulse { 0%,100% { box-shadow:0 0 0 3px rgba(22,164,119,.08); } 50% { box-shadow:0 0 0 6px rgba(22,164,119,.02); } }
+        @media (max-width: 900px) { .block-container { padding:1.5rem 1.2rem 2.5rem; } }
+        @media (max-width: 760px) {
+            .block-container { padding:1.15rem .9rem 2rem; }
+            h1 { font-size:1.85rem !important; }
+            h2 { font-size:1.4rem !important; }
+            .aicr-hero-aside { min-height:112px; margin-top:.8rem; }
+            [data-testid="stMetric"] { min-height:100px; padding:.8rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+
+def _apply_hybrid_shell() -> None:
+    """Apply a dark navigation sidebar with a clean light workspace."""
     st.markdown(
         """
         <style>
         :root {
-            color-scheme: dark;
-            --aicr-bg: #080d18;
-            --aicr-panel: rgba(17, 25, 43, .9);
-            --aicr-panel-raised: rgba(24, 34, 57, .92);
-            --aicr-border: rgba(143, 164, 205, .16);
-            --aicr-border-bright: rgba(143, 164, 205, .26);
-            --aicr-text: #edf2ff;
-            --aicr-muted: #9aa8bf;
-            --aicr-purple: #9d8aff;
-            --aicr-blue: #6d8dff;
-            --aicr-cyan: #67dbea;
-            --aicr-green: #4fd1a1;
-            --aicr-amber: #f0bf68;
-            --aicr-red: #ff7b8b;
+            --aicr-bg: #f4f7fb !important;
+            --aicr-surface: #ffffff !important;
+            --aicr-soft: #f1f5f9 !important;
+            --aicr-text: #172033 !important;
+            --aicr-muted: #718096 !important;
+            --aicr-border: #e3e9f1 !important;
+            --aicr-accent: #2563eb !important;
         }
-        [data-testid="stAppViewContainer"] {
-            background:
-                radial-gradient(ellipse at 10% -8%, rgba(104, 78, 201, .19), transparent 35%),
-                radial-gradient(ellipse at 92% 3%, rgba(34, 151, 174, .11), transparent 29%),
-                var(--aicr-bg);
-            color: var(--aicr-text);
+
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stMainBlockContainer"] {
+            background: #f4f7fb !important;
+            color: #172033 !important;
         }
-        [data-testid="stHeader"] { background: transparent; }
+
         [data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #10182a 0%, #0a101d 100%);
-            border-right: 1px solid var(--aicr-border);
+            background: linear-gradient(180deg,#101a2b 0%,#0b1423 100%) !important;
+            border-right: 1px solid #26364d !important;
         }
-        [data-testid="stSidebar"] * { color: var(--aicr-text); }
-        .block-container { max-width: 1480px; padding: 2.15rem 2.5rem 3.25rem; }
-        h1, h2, h3 {
-            letter-spacing: -.035em;
-            color: var(--aicr-text);
+        [data-testid="stSidebar"] * {
+            color: #dbe5f2 !important;
         }
-        h1 { font-size: clamp(2rem, 3.1vw, 2.65rem) !important; line-height: 1.12; }
-        h2 { font-size: clamp(1.35rem, 2vw, 1.7rem) !important; }
-        h3 { font-size: 1.08rem !important; }
-        p, label, li, [data-testid="stMarkdownContainer"] {
-            color: var(--aicr-text);
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+            color: #91a4bd !important;
         }
-        [data-testid="stCaptionContainer"], .stCaption {
-            color: var(--aicr-muted) !important;
+        [data-testid="stSidebar"] .aicr-brand {
+            color: #f8fafc !important;
+            padding: .7rem .2rem .9rem;
+            font-size: 1.08rem;
         }
-        [data-testid="stMarkdownContainer"] p { line-height: 1.65; }
-        [data-testid="stMetric"] {
-            position: relative;
-            overflow: hidden;
-            min-height: 122px;
-            background: linear-gradient(145deg, rgba(23, 33, 56, .96), rgba(15, 23, 40, .9));
-            border: 1px solid var(--aicr-border);
-            border-radius: 17px;
-            padding: 1.05rem 1.15rem;
-            box-shadow: 0 15px 38px rgba(0, 0, 0, .2);
-            backdrop-filter: blur(12px);
-            transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+        [data-testid="stSidebar"] .aicr-logo-mark {
+            background: linear-gradient(145deg,#2563eb,#0ea5e9) !important;
+            color: #ffffff !important;
+            border: 0 !important;
+            border-radius: 12px;
+            box-shadow: 0 5px 18px rgba(37,99,235,.25);
         }
-        [data-testid="stMetric"]:hover {
-            transform: translateY(-2px);
-            border-color: var(--aicr-border-bright);
-            box-shadow: 0 18px 42px rgba(0, 0, 0, .25);
+        [data-testid="stSidebar"] .aicr-section-label {
+            color: #7186a2 !important;
+            letter-spacing: .14em;
         }
-        [data-testid="stMetricLabel"], [data-testid="stMetricValue"],
-        [data-testid="stMetricValue"] * { color: var(--aicr-text) !important; }
-        [data-testid="stMetricLabel"] {
-            color: var(--aicr-muted) !important;
-            font-size: .79rem;
-            line-height: 1.35;
-            white-space: normal;
+        [data-testid="stSidebar"] hr {
+            border-color: #26364d !important;
         }
-        [data-testid="stMetricValue"],
-        [data-testid="stMetricValue"] * {
-            font-size: clamp(1.35rem, 1.8vw, 1.9rem) !important;
-            line-height: 1.2;
-        }
-        div.stButton > button {
-            min-height: 2.55rem;
-            border: 1px solid var(--aicr-border-bright);
-            border-radius: 11px;
-            background: rgba(21, 31, 52, .78);
-            color: var(--aicr-text);
-            font-weight: 560;
-            transition: background .18s ease, border-color .18s ease, transform .18s ease;
-        }
-        div.stButton > button:hover {
-            border-color: rgba(133, 154, 255, .58);
-            background: rgba(45, 54, 86, .86);
-            color: #fff;
-            transform: translateY(-1px);
-        }
-        div.stButton > button[kind="primary"] {
-            border: 0;
-            background: linear-gradient(105deg, #755be5, #347bd5);
-            color: white;
-            font-weight: 680;
-            box-shadow: 0 9px 24px rgba(91, 82, 205, .22);
-        }
-        div.stButton > button[kind="primary"]:hover {
-            background: linear-gradient(105deg, #856ff0, #438de7);
-        }
-        [data-testid="stSidebar"] div.stButton > button[kind="secondary"] {
-            justify-content: flex-start;
-            min-height: 2.7rem;
-            padding: 0 .85rem;
-            border: 1px solid transparent;
-            background: transparent;
-            color: #aab6cb;
+        [data-testid="stSidebar"] div.stButton > button {
+            min-height: 2.8rem;
+            margin: .12rem 0;
+            padding: .55rem .8rem;
+            border: 1px solid transparent !important;
+            border-radius: 10px !important;
+            background: transparent !important;
+            color: #b8c6d9 !important;
+            box-shadow: none !important;
             text-align: left;
+            justify-content: flex-start;
         }
-        [data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover {
-            border-color: var(--aicr-border);
-            background: rgba(255, 255, 255, .045);
-            color: white;
+        [data-testid="stSidebar"] div.stButton > button:hover {
+            background: #1b2a40 !important;
+            border-color: #30435d !important;
+            color: #ffffff !important;
+            transform: translateX(2px);
         }
         [data-testid="stSidebar"] div.stButton > button[kind="primary"] {
-            justify-content: flex-start;
-            min-height: 2.7rem;
-            padding: 0 .85rem;
-            border: 1px solid rgba(147, 132, 255, .34);
-            background: linear-gradient(105deg, rgba(112, 82, 217, .34), rgba(37, 111, 165, .21));
-            color: #f4f2ff;
-            text-align: left;
-            box-shadow: inset 3px 0 0 #9c8bff, 0 8px 20px rgba(0, 0, 0, .12);
+            background: linear-gradient(100deg,#1d3b65,#1b3150) !important;
+            border-color: #315783 !important;
+            color: #ffffff !important;
+            box-shadow: inset 3px 0 0 #60a5fa !important;
         }
-        [data-testid="stTextArea"] textarea, [data-testid="stTextInput"] input {
-            background: rgba(8, 14, 26, .95);
-            border-color: var(--aicr-border-bright);
-            border-radius: 10px;
-            color: #e6edff;
+
+        [data-testid="stMain"] h1,
+        [data-testid="stMain"] h2,
+        [data-testid="stMain"] h3,
+        [data-testid="stMain"] h4,
+        [data-testid="stMain"] p,
+        [data-testid="stMain"] label {
+            color: #172033;
         }
-        [data-testid="stTextArea"] textarea {
-            font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-            font-size: .9rem;
-            line-height: 1.62;
-            tab-size: 4;
-            caret-color: var(--aicr-cyan);
+        [data-testid="stMain"] [data-testid="stMetric"],
+        [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"],
+        [data-testid="stMain"] [data-testid="stExpander"],
+        [data-testid="stMain"] [data-testid="stDataFrame"],
+        [data-testid="stMain"] [data-testid="stTable"] {
+            background: #ffffff !important;
+            border-color: #e3e9f1 !important;
+            color: #172033 !important;
         }
-        [data-testid="stTextArea"] textarea:focus,
-        [data-testid="stTextInput"] input:focus {
-            border-color: rgba(113, 142, 255, .75);
-            box-shadow: 0 0 0 1px rgba(113, 142, 255, .25);
+        [data-testid="stMain"] [data-testid="stMetricLabel"],
+        [data-testid="stMain"] [data-testid="stMetricValue"],
+        [data-testid="stMain"] [data-testid="stMetricValue"] * {
+            color: #172033 !important;
         }
-        [data-testid="stDataFrame"], [data-testid="stExpander"] {
-            border-color: var(--aicr-border);
-            border-radius: 12px;
+        [data-testid="stMain"] [data-testid="stCaptionContainer"],
+        [data-testid="stMain"] [data-testid="stCaptionContainer"] * {
+            color: #718096 !important;
         }
-        [data-testid="stVerticalBlockBorderWrapper"] {
-            border-color: var(--aicr-border);
-            border-radius: 15px;
-            background: linear-gradient(145deg, rgba(20, 30, 50, .78), rgba(13, 21, 37, .82));
-            box-shadow: 0 12px 30px rgba(0, 0, 0, .13);
+        [data-testid="stMain"] [data-testid="stTextArea"] textarea,
+        [data-testid="stMain"] [data-testid="stTextInput"] input,
+        [data-testid="stMain"] [data-testid="stNumberInput"] input,
+        [data-testid="stMain"] [data-baseweb="select"] > div {
+            background: #ffffff !important;
+            color: #172033 !important;
+            border-color: #d8e1ec !important;
         }
-        [data-testid="stExpander"] {
-            background: rgba(18, 27, 46, .72);
+        [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] {
+            background: #f8fafc !important;
+            border-color: #b8c9dd !important;
         }
-        [data-testid="stExpander"] summary:hover { color: var(--aicr-cyan); }
-        [data-testid="stFileUploaderDropzone"] {
-            border: 1px dashed rgba(125, 150, 203, .42);
-            border-radius: 14px;
-            background: rgba(13, 21, 37, .62);
-            transition: border-color .18s ease, background .18s ease;
+        [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] * {
+            color: #334155 !important;
         }
-        [data-testid="stFileUploaderDropzone"]:hover {
-            border-color: rgba(103, 219, 234, .62);
-            background: rgba(23, 36, 58, .78);
+        [data-testid="stMain"] [data-testid="stExpander"] summary,
+        [data-testid="stMain"] [data-testid="stExpander"] summary * {
+            color: #172033 !important;
         }
-        [data-testid="stTabs"] button[aria-selected="true"] {
-            color: #b7adff !important;
-            border-bottom-color: #9682ff !important;
+        [data-testid="stMain"] [data-testid="stTabs"] button {
+            color: #526176 !important;
         }
-        [data-testid="stAlert"] { border-radius: 12px; }
-        [data-testid="stProgress"] > div > div {
-            background: linear-gradient(90deg, var(--aicr-purple), var(--aicr-cyan));
+        [data-testid="stMain"] [data-testid="stTabs"] button[aria-selected="true"] {
+            color: #1d4ed8 !important;
+            border-color: #2563eb !important;
         }
-        .aicr-brand {
-            display: flex;
-            align-items: center;
-            gap: .65rem;
-            font-size: 1.02rem;
-            font-weight: 760;
-            letter-spacing: -.02em;
-            color: #f4f6ff;
-            padding: .35rem 0 .15rem;
+        [data-testid="stMain"] [data-testid="stAlert"] {
+            background: #f8fafc !important;
+            color: #172033 !important;
         }
-        .aicr-logo-mark {
-            display: inline-flex;
-            width: 2rem;
-            height: 2rem;
-            align-items: center;
-            justify-content: center;
-            border: 1px solid rgba(184, 170, 255, .42);
-            border-radius: 10px;
-            background: linear-gradient(145deg, rgba(134, 105, 242, .38), rgba(49, 165, 201, .22));
-            color: #e9e3ff;
-            box-shadow: 0 5px 16px rgba(89, 72, 179, .22);
+        [data-testid="stMain"] div.stButton > button,
+        [data-testid="stMain"] div.stDownloadButton > button {
+            color: #172033;
+            border-color: #d8e1ec;
         }
-        .aicr-eyebrow {
-            color: #8edbe8;
-            font-size: .72rem;
-            font-weight: 700;
-            letter-spacing: .16em;
-            text-transform: uppercase;
-            margin-bottom: .45rem;
+        [data-testid="stMain"] div.stButton > button[kind="primary"],
+        [data-testid="stMain"] div.stDownloadButton > button[kind="primary"] {
+            background: linear-gradient(110deg,#2563eb,#0e7490) !important;
+            color: #ffffff !important;
+            border-color: #2563eb !important;
         }
-        .aicr-hero-aside {
-            min-height: 150px;
-            height: 100%;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            padding: 1.2rem 1.35rem;
-            border: 1px solid rgba(145, 159, 220, .2);
-            border-radius: 18px;
-            background:
-                radial-gradient(circle at 82% 18%, rgba(103, 219, 234, .15), transparent 36%),
-                linear-gradient(145deg, rgba(33, 41, 70, .83), rgba(16, 25, 43, .91));
-            box-shadow: 0 18px 40px rgba(0, 0, 0, .18);
+        [data-testid="stMain"] hr {
+            border-color: #e3e9f1 !important;
         }
-        .aicr-hero-aside strong { font-size: .95rem; }
-        .aicr-hero-aside span { color: var(--aicr-muted); font-size: .83rem; }
-        .aicr-status-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: .6rem;
-            padding: .45rem .1rem;
-            color: #b7c2d7;
-            font-size: .78rem;
+        .block-container {
+            max-width: 1500px;
+            padding: 2rem 2.4rem 3rem;
         }
-        .aicr-status-label { display: flex; align-items: center; gap: .5rem; }
-        .aicr-status-dot {
-            width: .48rem;
-            height: .48rem;
-            border-radius: 50%;
-            background: var(--aicr-green);
-            box-shadow: 0 0 10px rgba(79, 209, 161, .4);
-        }
-        .aicr-status-dot--off {
-            background: #748198;
-            box-shadow: none;
-        }
-        .aicr-status-value { color: var(--aicr-muted); }
-        .aicr-sidebar-footer {
-            margin-top: 1rem;
-            padding-top: .9rem;
-            border-top: 1px solid var(--aicr-border);
-            color: #77859d;
-            font-size: .72rem;
-        }
-        .aicr-sidebar-footer span { float: right; color: #a8b2c5; }
-        .aicr-editor-topbar {
-            display: flex;
-            justify-content: space-between;
-            gap: .75rem;
-            margin-bottom: .8rem;
-            color: #a8b6ce;
-            font-family: "Cascadia Code", Consolas, monospace;
-            font-size: .75rem;
-        }
-        .aicr-editor-topbar strong { color: #dce5f7; font-weight: 600; }
-        .aicr-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: .4rem;
-            padding: .28rem .65rem;
-            border: 1px solid var(--aicr-border-bright);
-            border-radius: 999px;
-            background: rgba(21, 31, 52, .75);
-            color: #d9e3f7;
-            font-size: .75rem;
-            font-weight: 650;
-        }
-        .aicr-pill--verified { border-color: rgba(79, 209, 161, .35); color: #8ee4c3; }
-        .aicr-pill--estimated { border-color: rgba(157, 138, 255, .38); color: #c1b5ff; }
-        .aicr-pill--unavailable, .aicr-pill--disabled { color: #b7c1d3; }
-        .aicr-pill--failed { border-color: rgba(255, 123, 139, .38); color: #ff9aa7; }
-        .aicr-empty-state {
-            padding: 1.4rem 1.5rem;
-            border: 1px dashed rgba(143, 164, 205, .27);
-            border-radius: 16px;
-            background: rgba(15, 23, 39, .55);
-        }
-        .aicr-empty-state strong { color: #e7edfc; }
-        .aicr-empty-state p { margin: .35rem 0 0; color: var(--aicr-muted); }
-        .aicr-section-label {
-            color: #b4bfd4;
-            font-size: .75rem;
-            font-weight: 700;
-            letter-spacing: .09em;
-            text-transform: uppercase;
-            margin-bottom: .65rem;
-        }
-        @media (max-width: 760px) {
-            .block-container { padding: 1.2rem 1rem 2.2rem; }
-            .aicr-hero-aside { min-height: 110px; margin-top: .8rem; }
-            [data-testid="stMetric"] { min-height: 105px; padding: .8rem; }
+        @media(max-width: 900px) {
+            .block-container { padding: 1.2rem 1rem 2rem; }
         }
         </style>
         """,
@@ -396,7 +765,10 @@ def _render_sidebar(config: AppConfig) -> str:
         )
         st.caption("DEVELOPER INTELLIGENCE")
         st.divider()
-        st.markdown('<div class="aicr-section-label">Workspace</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="aicr-section-label">WORKSPACE</div>',
+            unsafe_allow_html=True,
+        )
         for destination in _PAGES:
             if st.button(
                 destination,
@@ -407,27 +779,6 @@ def _render_sidebar(config: AppConfig) -> str:
             ):
                 st.session_state["navigation"] = destination
                 st.rerun()
-        st.divider()
-        gemini_value = "Key configured" if config.has_gemini_api_key else "Not configured"
-        gemini_dot = "" if config.has_gemini_api_key else " aicr-status-dot--off"
-        st.markdown(
-            '<div class="aicr-status-row"><span class="aicr-status-label">'
-            f'<span class="aicr-status-dot{gemini_dot}"></span>Gemini AI</span>'
-            f'<span class="aicr-status-value">{html.escape(gemini_value)}</span></div>',
-            unsafe_allow_html=True,
-        )
-        docker_value = "Enabled" if config.docker_enabled else "Off · fail-closed"
-        docker_dot = "" if config.docker_enabled else " aicr-status-dot--off"
-        st.markdown(
-            '<div class="aicr-status-row"><span class="aicr-status-label">'
-            f'<span class="aicr-status-dot{docker_dot}"></span>Docker sandbox</span>'
-            f'<span class="aicr-status-value">{html.escape(docker_value)}</span></div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            '<div class="aicr-sidebar-footer">AI Code Reviewer<span>v0.1.0</span></div>',
-            unsafe_allow_html=True,
-        )
     return page
 
 
@@ -436,25 +787,30 @@ def _navigation_key(page: str) -> str:
 
 
 def _render_dashboard(application: CodeReviewApplication) -> None:
-    hero_copy, hero_card = st.columns([1.7, 1])
-    with hero_copy:
-        st.markdown(
-            '<div class="aicr-eyebrow">Your engineering workspace</div>',
-            unsafe_allow_html=True,
-        )
-        st.title("Welcome to your code review workspace")
-        st.write(
-            "Turn source code into clear, actionable insights. Analyze quality, review "
-            "potential risks, and run tests in an isolated sandbox."
-        )
-    with hero_card:
-        st.markdown(
-            '<div class="aicr-hero-aside"><div class="aicr-eyebrow">'
-            "BUILT FOR CONFIDENT SHIPMENTS</div>"
-            "<strong>Analyze&nbsp; · &nbsp;Understand&nbsp; · &nbsp;Improve</strong>"
-            "<span>Deterministic checks first. Advisory AI when configured.</span></div>",
-            unsafe_allow_html=True,
-        )
+    st.markdown(
+        """
+        <div style="
+            padding: 28px 30px;
+            border-radius: 16px;
+            background: linear-gradient(120deg, #142b45, #245b78);
+            color: white;
+            margin-bottom: 22px;
+        ">
+            <div style="font-size:12px; letter-spacing:2px; opacity:.8;">
+                AI CODE REVIEWER / DEVELOPER WORKSPACE
+            </div>
+            <div style="font-size:30px; font-weight:750; margin-top:10px;">
+                Your Code. Reviewed Smarter.
+            </div>
+            <div style="font-size:14px; opacity:.85; margin-top:8px;">
+                Analyze code quality, identify potential issues and improve
+                your code with intelligent review tools.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     try:
         metrics = application.dashboard_metrics()
         records = application.history(limit=5)
@@ -463,52 +819,96 @@ def _render_dashboard(application: CodeReviewApplication) -> None:
         st.info("Your analysis features remain available from Code Analyzer.")
         return
 
-    columns = st.columns(4)
-    columns[0].metric("▦ Total reviews", metrics["total_reviews"])
-    columns[1].metric(
-        "⚠ Bug hypotheses",
-        metrics["potential_bugs"],
-        help="Count of AI-generated bug hypotheses in saved reports; these are advisory.",
-    )
-    columns[2].metric(
-        "◉ Avg. quality score",
-        f"{metrics['average_score']:.1f} / 100",
-    )
-    columns[3].metric("✓ Successful runs", metrics["successful_executions"])
+    st.markdown("### Workspace Overview")
+    metric_columns = st.columns(4)
 
-    action, note = st.columns([1, 2])
-    with action:
-        if st.button("Start a new review", type="primary", width="stretch"):
-            st.session_state["pending_navigation"] = "Code Analyzer"
-            st.rerun()
-    with note:
-        st.caption("Static analysis works without Gemini or Docker configuration.")
+    metric_data = [
+        ("TOTAL REVIEWS", metrics["total_reviews"], "Saved code reviews"),
+        ("BUG HYPOTHESES", metrics["potential_bugs"], "Advisory findings"),
+        ("AVERAGE SCORE", f'{metrics["average_score"]:.1f}/100', "Code quality"),
+        ("SUCCESSFUL RUNS", metrics["successful_executions"], "Execution results"),
+    ]
 
-    st.subheader("Recent review activity")
+    for column, (heading, value, description) in zip(metric_columns, metric_data, strict=True):
+        with column:
+            with st.container(border=True):
+                st.caption(heading)
+                st.markdown(
+                    f'<div style="font-size:28px;font-weight:750;">{value}</div>',
+                    unsafe_allow_html=True,
+                )
+                st.caption(description)
+
+    st.markdown("### Quick Actions")
+    action_columns = st.columns(3)
+
+    actions = [
+        ("New Code Review", "Analyze a Python file or source code.", "Code Analyzer"),
+        ("Review History", "Explore your previously saved reports.", "Review History"),
+        ("Application Settings", "Configure your reviewer environment.", "Settings"),
+    ]
+
+    for column, (label, description, destination) in zip(action_columns, actions, strict=True):
+        with column:
+            with st.container(border=True):
+                st.markdown(f"**{label}**")
+                st.caption(description)
+                if st.button(
+                    f"Open {label}",
+                    key=f"dashboard_action_{destination}",
+                    width="stretch",
+                    type="primary" if destination == "Code Analyzer" else "secondary",
+                ):
+                    st.session_state["pending_navigation"] = destination
+                    st.rerun()
+
+    st.markdown("### Recent Review Activity")
+
     if not records:
-        _render_empty_state(
-            "Your review history starts here",
-            "Submit a Python file to see real review activity and quality metrics.",
+        with st.container(border=True):
+            _render_empty_state(
+                "Your review history starts here",
+                "Submit a Python file to see review activity and quality metrics.",
+            )
+    else:
+        st.dataframe(
+            [
+                {
+                    "File": record.filename,
+                    "Reviewed": record.created_at.strftime("%b %d, %Y | %H:%M"),
+                    "Score": (
+                        f"{record.earned_points:.1f} / "
+                        f"{record.evaluated_max_points:.1f}"
+                    ),
+                    "Execution": record.report.execution_result.status.value.title(),
+                }
+                for record in records
+            ],
+            hide_index=True,
+            width="stretch",
         )
-        return
-    st.dataframe(
-        [
-            {
-                "File": record.filename,
-                "Reviewed": record.created_at.strftime("%b %d, %Y · %H:%M"),
-                "Score": f"{record.earned_points:.1f} / {record.evaluated_max_points:.1f}",
-                "Execution": record.report.execution_result.status.value.title(),
-            }
-            for record in records
-        ],
-        hide_index=True,
-        width="stretch",
+
+    st.markdown("### Review Workflow")
+    workflow_columns = st.columns(3)
+    workflow = [
+        ("01 / ANALYZE", "Run static checks and inspect code quality."),
+        ("02 / REVIEW", "Understand potential bugs and security concerns."),
+        ("03 / IMPROVE", "Use actionable findings to improve your code."),
+    ]
+
+    for column, (heading, description) in zip(workflow_columns, workflow, strict=True):
+        with column:
+            with st.container(border=True):
+                st.caption(heading)
+                st.write(description)
+
+    st.caption(
+        "Static analysis works without Gemini or Docker configuration. "
+        "AI suggestions and sandbox execution depend on their respective settings."
     )
-
-
 def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Static analysis · optional sandbox · advisory AI</div>',
+        '<div class="aicr-eyebrow">Static analysis Â· optional sandbox Â· advisory AI</div>',
         unsafe_allow_html=True,
     )
     st.title("Code Analyzer")
@@ -557,7 +957,7 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
     with st.container(border=True):
         st.markdown(
             '<div class="aicr-editor-topbar"><strong>'
-            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; · &nbsp;UTF-8</span></div>",  # noqa: E501
+            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; Â· &nbsp;UTF-8</span></div>",  # noqa: E501
             unsafe_allow_html=True,
         )
         placeholders = {
@@ -590,10 +990,10 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
         )
         source_bytes = len(editor_source.encode("utf-8"))
         st.caption(
-            f"{len(editor_source.splitlines())} lines · {source_bytes:,} bytes · "
+            f"{len(editor_source.splitlines())} lines Â· {source_bytes:,} bytes Â· "
             f"maximum {config.max_code_bytes:,} bytes"
         )
-    with st.expander("Optional pytest tests · executed only inside Docker"):
+    with st.expander("Optional pytest tests Â· executed only inside Docker"):
         st.text_area(
             "Test suite",
             height=180,
@@ -621,7 +1021,7 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
                 ),
             )
             st.caption(
-                "Network disabled · read-only filesystem · no host fallback"
+                "Network disabled Â· read-only filesystem Â· no host fallback"
                 if config.docker_enabled
                 else "Disabled by configuration; submitted code will not be executed."
             )
@@ -631,22 +1031,22 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
             st.markdown(
                 '<span class="aicr-pill aicr-pill--estimated">'
                 + (
-                    "Key configured · findings are advisory"
+                    "Key configured Â· findings are advisory"
                     if config.has_gemini_api_key
-                    else "Not configured · static analysis remains available"
+                    else "Not configured Â· static analysis remains available"
                 )
                 + "</span>",
                 unsafe_allow_html=True,
             )
             st.caption(
-                f"Model: {html.escape(config.gemini_model)} · "
+                f"Model: {html.escape(config.gemini_model)} Â· "
                 f"request limit: {config.gemini_timeout_seconds}s"
             )
 
     st.write("")
     if st.button("Analyze code", type="primary", key="analyze_button"):
         try:
-            with st.spinner("Running static analysis and preparing your report…"):
+            with st.spinner("Running static analysis and preparing your reportâ€¦"):
                 outcome = application.review(
                     st.session_state.get("source_code_input", _DEFAULT_SOURCE),
                     st.session_state.get("test_code_input", ""),
@@ -670,7 +1070,7 @@ def _render_github_repository_review(
     application: CodeReviewApplication, config: AppConfig
 ) -> None:
     """Review a bounded set of source files from a public/private GitHub repository."""
-    with st.expander("GitHub Repository Analyzer · multi-file review", expanded=False):
+    with st.expander("GitHub Repository Analyzer Â· multi-file review", expanded=False):
         st.caption(
             "Public repository URL ya private repository ke liye read-only GitHub token. "
             "Code download hota hai, execute nahi hota. Maximum 20 files / 3 MB source."
@@ -692,10 +1092,10 @@ def _render_github_repository_review(
                 st.warning("Pehle GitHub repository URL enter karo.")
                 return
             try:
-                with st.spinner("Repository download aur source files filter ho rahi hain…"):
+                with st.spinner("Repository download aur source files filter ho rahi hainâ€¦"):
                     source_files, stats = download_repository_sources(repo_url, token)
                 st.info(
-                    f"Included: {stats['included']} files · Skipped: {stats['skipped']} · "
+                    f"Included: {stats['included']} files Â· Skipped: {stats['skipped']} Â· "
                     f"Source size: {stats['bytes']:,} bytes"
                 )
                 completed = 0
@@ -710,9 +1110,9 @@ def _render_github_repository_review(
                         score = report.score
                         earned = getattr(score, "earned_points", 0.0)
                         maximum = getattr(score, "evaluated_max_points", 0.0)
-                        st.markdown(f"**{filename}** · {report.language.value.title()}")
+                        st.markdown(f"**{filename}** Â· {report.language.value.title()}")
                         st.caption(
-                            f"Quality score: {earned:.1f}/{maximum:.1f} · "
+                            f"Quality score: {earned:.1f}/{maximum:.1f} Â· "
                             f"History: {'saved' if outcome.saved_record else 'not saved'}"
                         )
                         with st.expander(f"View analysis: {filename}"):
@@ -761,7 +1161,7 @@ def _current_report() -> ReviewReport | None:
 
 def _render_ai_page() -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Gemini · advisory findings</div>', unsafe_allow_html=True
+        '<div class="aicr-eyebrow">Gemini Â· advisory findings</div>', unsafe_allow_html=True
     )
     st.title("AI Review")
     report = _current_report()
@@ -800,7 +1200,7 @@ def _render_quality_page() -> None:
             f"{score.earned_points:.1f} / {score.evaluated_max_points:.1f}",
         )
         st.caption(
-            f"Overall maximum: {score.overall_max_points:.0f} · "
+            f"Overall maximum: {score.overall_max_points:.0f} Â· "
             f"{'Partial' if score.is_partial else 'Complete'} evaluation"
         )
     with right:
@@ -907,7 +1307,7 @@ def _render_history(application: CodeReviewApplication) -> None:
         [
             {
                 "File": record.filename,
-                "Reviewed": record.created_at.strftime("%b %d, %Y · %H:%M"),
+                "Reviewed": record.created_at.strftime("%b %d, %Y Â· %H:%M"),
                 "Score": f"{record.earned_points:.1f} / {record.evaluated_max_points:.1f}",
                 "Execution": record.report.execution_result.status.value.title(),
             }
@@ -918,7 +1318,7 @@ def _render_history(application: CodeReviewApplication) -> None:
     )
     labels = {
         record.id: (
-            f"{record.filename} · {record.created_at:%Y-%m-%d %H:%M} · "
+            f"{record.filename} Â· {record.created_at:%Y-%m-%d %H:%M} Â· "
             f"{record.earned_points:.1f} pts"
         )
         for record in matching
@@ -987,13 +1387,13 @@ def _render_settings(config: AppConfig) -> None:
         st.write(f"Image: `{config.docker_image}`")
         st.write(f"Execution limit: **{config.sandbox_timeout_seconds} seconds**")
         st.write(
-            f"Resource limits: {config.sandbox_memory_limit} memory · "
-            f"{config.sandbox_cpu_limit} CPU · {config.sandbox_pids_limit} processes"
+            f"Resource limits: {config.sandbox_memory_limit} memory Â· "
+            f"{config.sandbox_cpu_limit} CPU Â· {config.sandbox_pids_limit} processes"
         )
         st.caption("Docker daemon readiness is checked only when an execution is requested.")
     st.divider()
     st.subheader("Application")
-    st.write("AI Code Reviewer · local SQLite history · Python static analysis")
+    st.write("AI Code Reviewer Â· local SQLite history Â· Python static analysis")
     st.caption("Uploaded or pasted source is never executed on the host.")
 
 
@@ -1002,7 +1402,7 @@ def _render_report(report: ReviewReport) -> None:
     st.divider()
     with st.container(border=True):
         st.markdown('<div class="aicr-eyebrow">Review complete</div>', unsafe_allow_html=True)
-        st.header(f"Latest report · {report.filename}")
+        st.header(f"Latest report Â· {report.filename}")
         cols = st.columns(3)
         cols[0].metric(
             "Evaluated score",
@@ -1096,7 +1496,7 @@ def _render_report(report: ReviewReport) -> None:
         cols[0].metric("Time complexity (heuristic estimate)", estimate.estimated_time)
         cols[1].metric("Space complexity (heuristic estimate)", estimate.estimated_space)
         st.write(
-            f"Maximum loop depth: {estimate.max_loop_depth} · "
+            f"Maximum loop depth: {estimate.max_loop_depth} Â· "
             f"Recursion detected: {estimate.has_recursion}"
         )
         for reason in estimate.reasoning:
@@ -1122,13 +1522,13 @@ def _render_execution(report: ReviewReport) -> None:
     result = report.execution_result
     st.subheader("Docker sandbox execution")
     _render_status_pill(result.status)
-    st.write(f"Executed: **{result.executed}** · Exit code: {_display(result.exit_code)}")
+    st.write(f"Executed: **{result.executed}** Â· Exit code: {_display(result.exit_code)}")
     st.write(
         f"Tests: {result.tests_run} run, {result.tests_passed} passed, "
         f"{result.tests_failed} failed, {result.tests_errors} errors, "
         f"{result.tests_skipped} skipped."
     )
-    st.write(f"Timed out: {result.timed_out} · Duration: {_display(result.duration_ms)} ms")
+    st.write(f"Timed out: {result.timed_out} Â· Duration: {_display(result.duration_ms)} ms")
     if result.reason:
         if result.status in {MetricStatus.UNAVAILABLE, MetricStatus.FAILED}:
             st.error(result.reason)
@@ -1142,7 +1542,7 @@ def _render_execution(report: ReviewReport) -> None:
             continue
         with st.expander(title):
             st.caption(
-                f"Return code: {_display(diagnostics.return_code)} · "
+                f"Return code: {_display(diagnostics.return_code)} Â· "
                 f"Timed out: {diagnostics.timed_out}"
             )
             if diagnostics.error:
@@ -1200,17 +1600,17 @@ def _render_issue_list(issues: list[CodeIssue]) -> None:
             location_parts.append(f"column {issue.column}")
         location = ", ".join(location_parts) or "location unavailable"
         st.write(
-            f"**{issue.severity.value.upper()} · {issue.code} · {location}** — {issue.message}"
+            f"**{issue.severity.value.upper()} Â· {issue.code} Â· {location}** â€” {issue.message}"
         )
 
 
 def _render_ai_review(review: AIReviewResult) -> None:
     st.subheader("Gemini advisory review")
-    error_code = f" · HTTP {review.api_error_code}" if review.api_error_code else ""
-    error_status = f" · {review.api_error_status}" if review.api_error_status else ""
+    error_code = f" Â· HTTP {review.api_error_code}" if review.api_error_code else ""
+    error_status = f" Â· {review.api_error_status}" if review.api_error_status else ""
     _render_status_pill(review.status, f"{review.status.value}{error_code}{error_status}")
     st.caption(
-        f"Model: {_display(review.model_name)} · AI findings are hypotheses and may be incorrect."
+        f"Model: {_display(review.model_name)} Â· AI findings are hypotheses and may be incorrect."
     )
     if review.error_message:
         st.info(review.error_message)
@@ -1281,3 +1681,4 @@ def _display(value: object) -> str:
 
 if __name__ == "__main__":
     main()
+

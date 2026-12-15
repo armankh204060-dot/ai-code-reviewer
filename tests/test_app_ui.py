@@ -1,4 +1,4 @@
-"""Streamlit startup and user-workflow tests using Streamlit's AppTest harness."""
+﻿"""Streamlit startup and user-workflow tests using Streamlit's AppTest harness."""
 
 from __future__ import annotations
 
@@ -29,6 +29,8 @@ def test_app_preserves_expanded_sidebar_state(monkeypatch) -> None:
     )()
     monkeypatch.setattr(app_module, "st", fake_streamlit)
     monkeypatch.setattr(app_module, "_apply_theme", lambda: None)
+    monkeypatch.setattr(app_module, "_apply_premium_overrides", lambda dark=False: None)
+    monkeypatch.setattr(app_module, "_apply_hybrid_shell", lambda: None)
     monkeypatch.setattr(app_module, "load_config", lambda: object())
     monkeypatch.setattr(app_module, "CodeReviewApplication", lambda config: object())
     monkeypatch.setattr(app_module, "_render_sidebar", lambda config: "Dashboard")
@@ -61,12 +63,11 @@ def test_streamlit_app_starts_with_fail_closed_settings(
     app = _app_test().run()
 
     assert not app.exception
-    assert app.title[0].value == "Welcome to your code review workspace"
-    assert app.metric[0].label == "▦ Total reviews"
+    assert any("Your Code. Reviewed Smarter." in element.value for element in app.markdown)
     assert app.session_state["navigation"] == "Dashboard"
     assert app.button(key="nav-code-analyzer")
     assert "ui-test-secret" not in str(app._tree)
-    assert any("Start a new review" in element.label for element in app.button)
+    assert any(button.label == "Open New Code Review" for button in app.button)
     assert all(button.label != "GitHub" for button in app.button)
     assert "GitHub" not in str(app._tree)
 
@@ -80,7 +81,7 @@ def test_dashboard_quick_action_opens_analyzer(
     monkeypatch.setenv("GEMINI_API_KEY", "")
     app = _app_test().run()
 
-    next(button for button in app.button if button.label == "Start a new review").click().run()
+    next(button for button in app.button if button.label == "Open New Code Review").click().run()
 
     assert not app.exception
     assert app.session_state["navigation"] == "Code Analyzer"
@@ -328,3 +329,4 @@ def test_empty_source_is_reported_without_crashing(
     assert not app.exception
     assert any("Source code cannot be empty" in element.value for element in app.error)
     assert "current_report" not in app.session_state
+
