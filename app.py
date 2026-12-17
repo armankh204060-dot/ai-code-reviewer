@@ -1,9 +1,10 @@
-﻿"""Premium Streamlit dashboard for the AI Code Reviewer."""
+"""Premium Streamlit dashboard for the AI Code Reviewer."""
 
 from __future__ import annotations
 
 import hashlib
 import html
+import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -16,6 +17,7 @@ from src.config import AppConfig, load_config
 from src.github_repo import GitHubRepositoryError, download_repository_sources
 from src.models import AIReviewResult, CodeIssue, Language, MetricStatus, ReviewReport
 from src.reporting import generate_pdf_report
+from src.repository_analyzer import analyze_repository
 from src.validators import InputValidationError
 
 _DEFAULT_SOURCE = ""
@@ -360,6 +362,29 @@ def _apply_premium_overrides(dark: bool = False) -> None:
     st.markdown(css, unsafe_allow_html=True)
 
 
+def _load_deployment_config() -> AppConfig:
+    """Load Streamlit Cloud secrets while preserving local .env support."""
+    secret_keys = (
+        "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_TIMEOUT_SECONDS",
+        "APP_DB_PATH", "DOCKER_ENABLED", "DOCKER_IMAGE",
+        "SANDBOX_TIMEOUT_SECONDS", "SANDBOX_MEMORY_LIMIT",
+        "SANDBOX_CPU_LIMIT", "SANDBOX_PIDS_LIMIT", "SANDBOX_OUTPUT_BYTES",
+        "MAX_CODE_BYTES", "MAX_TESTS_BYTES", "GITHUB_MAX_FILES",
+        "GITHUB_MAX_TOTAL_SOURCE_BYTES", "GITHUB_MAX_FILE_BYTES",
+        "GITHUB_MAX_ARCHIVE_BYTES",
+    )
+    try:
+        secrets = st.secrets
+        for key in secret_keys:
+            if key in secrets and not os.environ.get(key):
+                value = secrets[key]
+                if value is not None:
+                    os.environ[key] = str(value)
+    except Exception:
+        pass
+    return load_config()
+
+
 def main() -> None:
     st.set_page_config(
         page_title="AI Code Reviewer",
@@ -374,7 +399,7 @@ def main() -> None:
         st.session_state["navigation"] = st.session_state.pop("pending_navigation")
 
     try:
-        config = load_config()
+        config = _load_deployment_config()
         application = CodeReviewApplication(config)
     except (OSError, sqlite3.Error, ValueError):
         st.error("The application could not load its settings or local review history.")
@@ -592,7 +617,8 @@ def _apply_theme() -> None:
 
 
 def _apply_hybrid_shell() -> None:
-    """Apply a dark navigation sidebar with a clean light workspace."""
+    """Apply the application shell using the currently selected theme."""
+    dark = bool(st.session_state.get("aicr_dark_mode", False))
     st.markdown(
         """
         <style>
@@ -749,6 +775,191 @@ def _apply_hybrid_shell() -> None:
         """,
         unsafe_allow_html=True,
     )
+
+    # Final dark-mode layer: overrides legacy light-only shell styles above.
+    if dark:
+        st.markdown(
+            """
+            <style>
+            :root {
+                color-scheme: dark !important;
+                --aicr-bg: #0b1120 !important;
+                --aicr-surface: #111c2e !important;
+                --aicr-soft: #17243a !important;
+                --aicr-text: #e8eef8 !important;
+                --aicr-muted: #9aa9bd !important;
+                --aicr-border: #293950 !important;
+                --aicr-accent: #38bdf8 !important;
+            }
+
+            [data-testid="stAppViewContainer"],
+            [data-testid="stMain"],
+            [data-testid="stMainBlockContainer"] {
+                background: #0b1120 !important;
+                color: #e8eef8 !important;
+            }
+
+            [data-testid="stMain"] h1,
+            [data-testid="stMain"] h2,
+            [data-testid="stMain"] h3,
+            [data-testid="stMain"] h4,
+            [data-testid="stMain"] p,
+            [data-testid="stMain"] label,
+            [data-testid="stMain"] li,
+            [data-testid="stMain"] span,
+            [data-testid="stMain"] strong,
+            [data-testid="stMain"] [data-testid="stMarkdownContainer"],
+            [data-testid="stMain"] [data-testid="stMarkdownContainer"] * {
+                color: #e8eef8;
+            }
+
+            [data-testid="stMain"] [data-testid="stMetric"],
+            [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"],
+            [data-testid="stMain"] [data-testid="stExpander"],
+            [data-testid="stMain"] [data-testid="stDataFrame"],
+            [data-testid="stMain"] [data-testid="stTable"] {
+                background: #111c2e !important;
+                border-color: #293950 !important;
+                color: #e8eef8 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stMetricLabel"],
+            [data-testid="stMain"] [data-testid="stMetricValue"],
+            [data-testid="stMain"] [data-testid="stMetricValue"] *,
+            [data-testid="stMain"] [data-testid="stCaptionContainer"],
+            [data-testid="stMain"] [data-testid="stCaptionContainer"] * {
+                color: #c0ccdc !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stTextArea"] textarea,
+            [data-testid="stMain"] [data-testid="stTextInput"] input,
+            [data-testid="stMain"] [data-testid="stNumberInput"] input,
+            [data-testid="stMain"] [data-testid="stDateInput"] input,
+            [data-testid="stMain"] [data-baseweb="select"] > div {
+                background: #111c2e !important;
+                color: #e8eef8 !important;
+                border-color: #354761 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] {
+                background: #17243a !important;
+                border-color: #405570 !important;
+            }
+            [data-testid="stMain"] [data-testid="stFileUploaderDropzone"] * {
+                color: #dbe7f5 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stExpander"] summary,
+            [data-testid="stMain"] [data-testid="stExpander"] summary * {
+                color: #e8eef8 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stTabs"] button {
+                color: #b8c7da !important;
+            }
+            [data-testid="stMain"] [data-testid="stTabs"] button[aria-selected="true"] {
+                color: #7dd3fc !important;
+                border-color: #38bdf8 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stAlert"] {
+                background: #17243a !important;
+                border: 1px solid #354761 !important;
+                color: #e8eef8 !important;
+            }
+            [data-testid="stMain"] [data-testid="stAlert"] *,
+            [data-testid="stMain"] [data-testid="stAlert"] p {
+                color: #e8eef8 !important;
+            }
+
+            [data-testid="stMain"] [data-testid="stAlert"][kind="success"] {
+                background: #123326 !important;
+                border-color: #246447 !important;
+            }
+            [data-testid="stMain"] [data-testid="stAlert"][kind="success"] *,
+            [data-testid="stMain"] [data-testid="stAlert"][kind="success"] p {
+                color: #d1fae5 !important;
+            }
+
+            [data-testid="stMain"] div.stButton > button,
+            [data-testid="stMain"] div.stDownloadButton > button {
+                background: #17243a;
+                color: #e8eef8 !important;
+                border-color: #354761 !important;
+            }
+            [data-testid="stMain"] div.stButton > button[kind="primary"],
+            [data-testid="stMain"] div.stDownloadButton > button[kind="primary"] {
+                background: linear-gradient(110deg,#2563eb,#0e7490) !important;
+                color: #ffffff !important;
+                border-color: #2563eb !important;
+            }
+
+            [data-testid="stMain"] hr {
+                border-color: #293950 !important;
+            }
+
+            [data-testid="stMain"] .aicr-hero-aside,
+            [data-testid="stMain"] .aicr-empty-state {
+                background: linear-gradient(130deg,#14243a,#1c2038) !important;
+                border-color: #354761 !important;
+            }
+            [data-testid="stMain"] .aicr-status-row,
+            [data-testid="stMain"] .aicr-editor-topbar,
+            [data-testid="stMain"] .aicr-section-label,
+            [data-testid="stMain"] .aicr-sidebar-footer {
+                color: #9aa9bd !important;
+            }
+            [data-testid="stMain"] .aicr-editor-topbar strong {
+                color: #e8eef8 !important;
+            }
+            [data-testid="stMain"] .aicr-pill {
+                background: #17243a !important;
+                border-color: #354761 !important;
+                color: #dbe7f5 !important;
+            }
+            [data-testid="stMain"] .aicr-pill--verified {
+                background: #123326 !important;
+                border-color: #246447 !important;
+                color: #a7f3d0 !important;
+            }
+            [data-testid="stMain"] .aicr-pill--failed {
+                background: #3a1d29 !important;
+                border-color: #713344 !important;
+                color: #fecdd3 !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
+    # Target only the main Source code editor in dark mode.
+    if dark:
+        st.markdown(
+            """
+            <style>
+            [data-testid="stMain"] textarea[aria-label="Source code"] {
+                background: #111c2e !important;
+                color: #e8eef8 !important;
+                -webkit-text-fill-color: #e8eef8 !important;
+                caret-color: #38bdf8 !important;
+                border: 1px solid #405570 !important;
+                color-scheme: dark !important;
+            }
+            [data-testid="stMain"] textarea[aria-label="Source code"]::placeholder {
+                color: #9aa9bd !important;
+                -webkit-text-fill-color: #9aa9bd !important;
+                opacity: 1 !important;
+            }
+            [data-testid="stMain"] div[data-testid="stTextArea"]:has(textarea[aria-label="Source code"]) {
+                background: #111c2e !important;
+                border-radius: 10px !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
 
 
 def _render_sidebar(config: AppConfig) -> str:
@@ -924,11 +1135,14 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
             options=list(Language),
             format_func=lambda value: value.value.title(),
             disabled=len(Language) == 1,
-            help="Python is currently the only language supported by the analysis backend.",
+            help=(
+                "Syntax checks are available for several languages when their optional "
+                "compiler tools are installed. Python also has AST, Ruff, and Radon analysis."
+            ),
         )
     with upload_col:
         upload = st.file_uploader(
-            "Drop a Python file here",
+            "Drop a source-code file here",
             type=[
             "py", "c", "h", "cpp", "cc", "cxx", "hpp",
             "java", "js", "jsx", "ts", "tsx",
@@ -1013,17 +1227,21 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
             docker_requested = st.checkbox(
                 "Run in the Docker sandbox",
                 value=False,
-                disabled=not config.docker_enabled,
+                disabled=(not config.docker_enabled or language != Language.PYTHON),
                 help=(
-                    "Execution is available only when DOCKER_ENABLED=true. The sandbox disables "
-                    "networking, uses a read-only filesystem, drops Linux capabilities, and "
-                    "applies resource limits. There is no host-execution fallback."
+                    "Currently available for Python only and only when DOCKER_ENABLED=true. "
+                    "The sandbox disables networking, uses a read-only filesystem, drops Linux "
+                    "capabilities, and applies resource limits. There is no host-execution fallback."
                 ),
             )
             st.caption(
                 "Network disabled Â· read-only filesystem Â· no host fallback"
-                if config.docker_enabled
-                else "Disabled by configuration; submitted code will not be executed."
+                if config.docker_enabled and language == Language.PYTHON
+                else (
+                    "Docker execution currently supports Python only."
+                    if language != Language.PYTHON
+                    else "Disabled by configuration; submitted code will not be executed."
+                )
             )
     with ai_col:
         with st.container(border=True):
@@ -1070,10 +1288,12 @@ def _render_github_repository_review(
     application: CodeReviewApplication, config: AppConfig
 ) -> None:
     """Review a bounded set of source files from a public/private GitHub repository."""
-    with st.expander("GitHub Repository Analyzer Â· multi-file review", expanded=False):
+    with st.expander("GitHub Repository Analyzer · multi-file review", expanded=False):
         st.caption(
             "Public repository URL ya private repository ke liye read-only GitHub token. "
-            "Code download hota hai, execute nahi hota. Maximum 20 files / 3 MB source."
+            f"Code download hota hai, execute nahi hota. Maximum "
+            f"{config.github_max_files} files / "
+            f"{config.github_max_total_source_bytes / (1024 * 1024):.0f} MB source."
         )
         repo_url = st.text_input(
             "GitHub repository URL", placeholder="https://github.com/owner/repository",
@@ -1092,35 +1312,106 @@ def _render_github_repository_review(
                 st.warning("Pehle GitHub repository URL enter karo.")
                 return
             try:
-                with st.spinner("Repository download aur source files filter ho rahi hainâ€¦"):
-                    source_files, stats = download_repository_sources(repo_url, token)
+                with st.spinner("Repository download aur source files filter ho rahi hain…"):
+                    source_files, stats = download_repository_sources(
+                        repo_url, token, preserve_paths=True
+                    )
+                repository_analysis = analyze_repository(source_files)
+                st.subheader("Repository Intelligence")
+                metric_columns = st.columns(4)
+                metric_columns[0].metric("Files scanned", repository_analysis.files_scanned)
+                metric_columns[1].metric(
+                    "Python files", repository_analysis.python_files_scanned
+                )
+                metric_columns[2].metric(
+                    "Internal links", repository_analysis.dependency_count
+                )
+                metric_columns[3].metric(
+                    "External libraries", len(repository_analysis.external_dependencies)
+                )
+                if repository_analysis.internal_dependencies:
+                    st.markdown("**Internal file dependencies**")
+                    st.dataframe(
+                        [
+                            {
+                                "From": item.source_file,
+                                "Imports": item.target_module,
+                                "Target file": item.target_file,
+                            }
+                            for item in repository_analysis.internal_dependencies
+                        ],
+                        hide_index=True,
+                        width="stretch",
+                    )
+                if repository_analysis.external_dependencies:
+                    st.markdown("**External libraries detected**")
+                    st.write(", ".join(repository_analysis.external_dependencies))
+                if repository_analysis.unresolved_internal_imports:
+                    st.warning(
+                        f"{len(repository_analysis.unresolved_internal_imports)} "
+                        "possible unresolved internal imports detected."
+                    )
+                    st.dataframe(
+                        [
+                            {
+                                "File": item.source_file,
+                                "Import": item.module,
+                                "Line": item.line,
+                            }
+                            for item in repository_analysis.unresolved_internal_imports
+                        ],
+                        hide_index=True,
+                        width="stretch",
+                    )
+                if repository_analysis.syntax_errors:
+                    st.warning(
+                        f"{len(repository_analysis.syntax_errors)} Python file(s) "
+                        "could not be parsed for dependency mapping."
+                    )
+                    st.dataframe(
+                        repository_analysis.syntax_errors,
+                        hide_index=True,
+                        width="stretch",
+                    )
+                st.caption(
+                    "Dependency mapping currently analyzes Python imports only. "
+                    "It parses source without importing or executing repository code."
+                )
                 st.info(
-                    f"Included: {stats['included']} files Â· Skipped: {stats['skipped']} Â· "
+                    f"Included: {stats['included']} files · Skipped: {stats['skipped']} · "
                     f"Source size: {stats['bytes']:,} bytes"
                 )
                 completed = 0
                 failures = 0
                 progress = st.progress(0.0)
-                for index, (filename, source) in enumerate(source_files, start=1):
+                for index, (repository_path, source) in enumerate(source_files, start=1):
                     try:
+                        filename = Path(repository_path).name
                         outcome = application.review(
-                            source, filename=filename, run_in_sandbox=False
+                            source,
+                            filename=filename,
+                            run_in_sandbox=False,
+                            run_ai_review=False,
                         )
                         report = outcome.report
                         score = report.score
                         earned = getattr(score, "earned_points", 0.0)
                         maximum = getattr(score, "evaluated_max_points", 0.0)
-                        st.markdown(f"**{filename}** Â· {report.language.value.title()}")
+                        st.markdown(
+                            f"**{repository_path}** · {report.language.value.title()}"
+                        )
                         st.caption(
-                            f"Quality score: {earned:.1f}/{maximum:.1f} Â· "
+                            f"Quality score: {earned:.1f}/{maximum:.1f} · "
                             f"History: {'saved' if outcome.saved_record else 'not saved'}"
                         )
-                        with st.expander(f"View analysis: {filename}"):
+                        with st.expander(f"View analysis: {repository_path}"):
                             _render_report(report)
                         completed += 1
                     except Exception as exc:  # isolate one bad file from the repository batch
                         failures += 1
-                        st.warning(f"{filename}: analysis failed ({type(exc).__name__}).")
+                        st.warning(
+                            f"{repository_path}: analysis failed ({type(exc).__name__})."
+                        )
                     progress.progress(index / len(source_files))
                 st.success(
                     f"Repository review finished: {completed} analyzed, {failures} failed. "
@@ -1248,7 +1539,8 @@ def _render_quality_page() -> None:
         )
     else:
         st.caption(
-            "Complexity and maintainability analysis are currently unavailable for this language. "
+            "Big-O is a language-neutral lexical heuristic for this language; it is not a full "
+            "parser and is informational only. Radon maintainability metrics are Python-only. "
             "Test points require verified execution inside Docker."
         )
     with st.expander("Detailed static-analysis findings"):
@@ -1484,13 +1776,38 @@ def _render_report(report: ReviewReport) -> None:
             "Pattern-based security checks only. This is not a complete "
             "security audit. Findings require manual verification."
         )
+        bugs = report.bug_analysis
+        st.subheader("Language-Specific Bug Checks")
+        st.caption("Heuristic warnings require manual verification; they are not confirmed bugs.")
+        severities = sorted({finding.severity.value for finding in bugs.findings})
+        selected_severities = st.multiselect(
+            "Filter bug findings by severity",
+            severities,
+            default=severities,
+            key=f"bug-severity-{report.submission_id or report.created_at.isoformat()}",
+        )
+        visible_bugs = [f for f in bugs.findings if f.severity.value in selected_severities]
+        if not visible_bugs:
+            st.write("No findings match the selected severities.")
+        for finding in visible_bugs:
+            st.markdown(
+                f"**{finding.severity.value.upper()} · {finding.rule_id} · line {finding.line}** — "
+                f"{finding.title} ({finding.confidence} confidence)"
+            )
+            st.write(finding.description)
+            st.code(finding.code_snippet)
+            st.caption(f"Suggested fix: {finding.suggested_fix}")
+        for limitation in bugs.limitations:
+            st.caption(limitation)
     with tabs[1]:
         estimate = report.complexity_estimate
         st.subheader("Heuristic time and space estimates")
         st.caption(estimate.disclaimer)
         st.caption(
-            "These AST-based estimates are separate from Radon's metrics; "
-            "Radon does not calculate Big-O."
+            ("These AST-based estimates are separate from Radon's metrics; "
+             "Radon does not calculate Big-O.") if report.language.value == "python" else
+            ("These language-neutral lexical estimates are separate from Radon's metrics; "
+             "Radon does not calculate Big-O.")
         )
         cols = st.columns(2)
         cols[0].metric("Time complexity (heuristic estimate)", estimate.estimated_time)

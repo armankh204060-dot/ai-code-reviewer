@@ -72,6 +72,11 @@ class AppConfig(BaseModel):
     max_code_bytes: int = Field(default=65_536, ge=1_024, le=1_048_576)
     max_tests_bytes: int = Field(default=65_536, ge=1_024, le=1_048_576)
 
+    github_max_files: int = Field(default=200, ge=1, le=1000)
+    github_max_total_source_bytes: int = Field(default=10_485_760, ge=1_048_576, le=52_428_800)
+    github_max_file_bytes: int = Field(default=524_288, ge=1_024, le=2_097_152)
+    github_max_archive_bytes: int = Field(default=52_428_800, ge=1_048_576, le=104_857_600)
+
     @field_validator("sandbox_memory_limit")
     @classmethod
     def validate_memory_limit(cls, value: str) -> str:
@@ -118,6 +123,10 @@ class AppConfig(BaseModel):
             "sandbox_output_bytes": self.sandbox_output_bytes,
             "max_code_bytes": self.max_code_bytes,
             "max_tests_bytes": self.max_tests_bytes,
+            "github_max_files": self.github_max_files,
+            "github_max_total_source_bytes": self.github_max_total_source_bytes,
+            "github_max_file_bytes": self.github_max_file_bytes,
+            "github_max_archive_bytes": self.github_max_archive_bytes,
         }
 
 
@@ -161,4 +170,16 @@ def load_config(env_file: Path | str | None = None, *, override: bool = False) -
         ),
         max_code_bytes=_parse_int(os.getenv("MAX_CODE_BYTES"), 65_536, "MAX_CODE_BYTES"),
         max_tests_bytes=_parse_int(os.getenv("MAX_TESTS_BYTES"), 65_536, "MAX_TESTS_BYTES"),
+        github_max_files=_parse_int(os.getenv("GITHUB_MAX_FILES"), 200, "GITHUB_MAX_FILES"),
+        github_max_total_source_bytes=_parse_int(
+            os.getenv("GITHUB_MAX_TOTAL_SOURCE_BYTES"), 10_485_760,
+            "GITHUB_MAX_TOTAL_SOURCE_BYTES"
+        ),
+        github_max_file_bytes=_parse_int(
+            os.getenv("GITHUB_MAX_FILE_BYTES"), 524_288, "GITHUB_MAX_FILE_BYTES"
+        ),
+        github_max_archive_bytes=_parse_int(
+            os.getenv("GITHUB_MAX_ARCHIVE_BYTES"), 52_428_800,
+            "GITHUB_MAX_ARCHIVE_BYTES"
+        ),
     )

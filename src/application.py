@@ -7,13 +7,19 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from src.ai import GeminiCodeReviewer
-from src.analyzers import ASTAnalyzer, ComplexityEstimator, RadonAnalyzer, RuffAnalyzer
+from src.analyzers import (
+    ASTAnalyzer,
+    ComplexityEstimator,
+    LanguageBugAnalyzer,
+    MultiLanguageComplexityEstimator,
+    RadonAnalyzer,
+    RuffAnalyzer,
+)
 from src.config import AppConfig
 from src.languages.compiler_analyzer import CompilerAnalyzer
 from src.models import (
     AIReviewResult,
     ASTAnalysisResult,
-    ComplexityEstimate,
     ExecutionResult,
     Language,
     MetricStatus,
@@ -73,8 +79,10 @@ class CodeReviewApplication:
         self.ruff_analyzer = RuffAnalyzer()
         self.radon_analyzer = RadonAnalyzer()
         self.complexity_estimator = ComplexityEstimator()
+        self.multilanguage_complexity_estimator = MultiLanguageComplexityEstimator()
         self.compiler_analyzer = CompilerAnalyzer()
         self.security_analyzer = SecurityAnalyzer()
+        self.language_bug_analyzer = LanguageBugAnalyzer()
         self.scoring_engine = ScoringEngine()
 
     def review(
@@ -84,6 +92,7 @@ class CodeReviewApplication:
         filename: str = "submission.py",
         *,
         run_in_sandbox: bool = False,
+        run_ai_review: bool = True,
     ) -> ReviewOutcome:
         """Validate and analyze source, optionally requesting isolated Docker execution."""
         submission = validate_submission(
@@ -97,9 +106,7 @@ class CodeReviewApplication:
             ast_result = self.ast_analyzer.analyze(submission.source_code)
             ruff_result = self.ruff_analyzer.analyze(submission.source_code)
             radon_result = self.radon_analyzer.analyze(submission.source_code)
-            complexity_estimate = self.complexity_estimator.estimate(
-                submission.source_code
-            )
+            complexity_estimate = self.complexity_estimator.estimate(submission.source_code)
         else:
             compiler_result = self.compiler_analyzer.analyze(
                 submission.source_code,
@@ -113,19 +120,14 @@ class CodeReviewApplication:
             compiler_issues = compiler_result.get("issues", [])
 
             ast_result = ASTAnalysisResult(
-                status=(
-                    MetricStatus.VERIFIED
-                    if available
-                    else MetricStatus.UNAVAILABLE
-                ),
+                status=(MetricStatus.VERIFIED if available else MetricStatus.UNAVAILABLE),
                 syntax_valid=bool(valid),
                 syntax_error=None if valid or compiler_issues else message,
                 issues=compiler_issues,
             )
 
             reason = (
-                f"Python-specific analysis is not available for "
-                f"{submission.language.value} files."
+                f"Python-specific analysis is not available for {submission.language.value} files."
             )
 
             ruff_result = RuffAnalysisResult(
@@ -136,10 +138,8 @@ class CodeReviewApplication:
                 status=MetricStatus.UNAVAILABLE,
                 error_message=reason,
             )
-            complexity_estimate = ComplexityEstimate(
-                status=MetricStatus.UNAVAILABLE,
-                reasoning=[reason],
-                disclaimer=reason,
+            complexity_estimate = self.multilanguage_complexity_estimator.estimate(
+                submission.source_code, submission.filename
             )
 
         if submission.language != Language.PYTHON:
@@ -158,13 +158,22 @@ class CodeReviewApplication:
                 status=MetricStatus.DISABLED,
                 reason="Docker code execution was not requested.",
             )
-        ai_review = self.ai_reviewer.review(
-            submission.source_code,
-            submission.filename,
-        )
+        if run_ai_review:
+            ai_review = self.ai_reviewer.review(
+                submission.source_code,
+                submission.filename,
+            )
+        else:
+            ai_review = AIReviewResult(
+                status=MetricStatus.DISABLED,
+                error_message="AI review was disabled for this review.",
+            )
         security_result = self.security_analyzer.analyze(
             submission.source_code,
             submission.filename,
+        )
+        bug_analysis = self.language_bug_analyzer.analyze(
+            submission.source_code, submission.language
         )
         score = self.scoring_engine.score(
             ast_result,
@@ -185,6 +194,7 @@ class CodeReviewApplication:
             score=score,
             ai_review=ai_review,
             security_result=security_result,
+            bug_analysis=bug_analysis,
         )
         try:
             saved_record = self.repository.create(report)

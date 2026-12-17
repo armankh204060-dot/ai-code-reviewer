@@ -1,4 +1,4 @@
-﻿# AI Code Reviewer & Multi-Language Analyzer
+# AI Code Reviewer & Multi-Language Analyzer
 
 An intelligent code analysis platform built with Python and Streamlit. It combines static analysis, security checks, complexity estimation, AI-powered suggestions, optional Docker sandbox execution, and downloadable PDF reports.
 
@@ -65,16 +65,25 @@ Python, C, C++, Java, JavaScript, TypeScript, HTML, CSS, SQL, Go, Rust, PHP, Rub
 
 ### Analysis Coverage
 
-| Language | Analysis |
-|---|---|
-| Python | AST, Ruff, Radon, complexity estimates, security checks |
-| C / C++ | Configured compiler syntax checks |
-| Java | Configured compiler syntax checks |
-| JavaScript | Node.js syntax checks |
-| Rust | Rust compiler syntax checks |
-| Other supported languages | Language detection and available advisory analysis |
+| Language / group | Configured check | Notes |
+|---|---|---|
+| Python | AST, Ruff, Radon, complexity estimate | Full Python-specific pipeline |
+| C / C++ | GCC / G++ syntax-only checks | Requires GCC toolchain |
+| Java | `javac` compile check | Annotation processing disabled |
+| JavaScript | Node.js syntax check | `.js` files |
+| TypeScript | `tsc --noEmit` | Type-checks without emitting output |
+| Go | `gofmt` parser check | Requires Go toolchain |
+| Rust | `rustc` metadata check | Does not run the submitted program |
+| PHP / Ruby / Shell | `php -l`, `ruby -c`, `bash -n` | Syntax-only checks |
+| Kotlin | `kotlinc` compile check | Requires Kotlin compiler |
+| Swift / Lua | `swiftc -parse`, `luac -p` | Parse-only checks |
+| Dart / R | `dart analyze`, R `parse()` | Static analysis / parse check |
+| PowerShell | PowerShell language parser | Parses source; does not invoke it |
+| HTML / CSS / SQL / JSX | Language detection and advisory review | No dedicated parser configured yet; heuristic complexity estimate still available |
 
-Note: Language detection does not mean every language has a dedicated compiler or static analyzer.
+Compiler/linter availability is checked at runtime. If a tool is missing, the result is explicitly marked unavailable rather than treating the source as valid. Non-Python languages do not receive Python AST, Ruff, or Radon metrics. They now receive a language-neutral lexical Big-O estimate that detects common loops, approximate nesting, recursion, and allocation patterns. This is explicitly heuristic (not a full parser or proof) and is never scored. Docker execution remains limited to the existing Python workflow.
+
+**Safety:** language checks use argument-list subprocess calls with `shell=False`, temporary files, and a timeout. The checks are not a general-purpose runtime; submitted programs are not run by these syntax-check commands.
 
 ## Scoring System
 
@@ -274,6 +283,22 @@ Test results may change as the project evolves.
 - Gemini results depend on API availability and model responses.
 - Docker execution is limited to supported Python workflows.
 - AI suggestions may be inaccurate and require developer review.
+
+### Language-specific bug checks
+
+The registry runs conservative source-pattern checks for all configured languages.
+Current rules cover suspicious self-comparisons and statements following obvious
+exit statements broadly; empty exception handlers for Python, JavaScript,
+TypeScript, C++, Java, Kotlin, Swift, and PHP; loose equality for JavaScript and
+TypeScript; dynamic shell-command construction for Shell, PowerShell, PHP, Ruby,
+and Python; explicit Python `None` attribute access and unmanaged `open()` calls;
+and same-line C/C++ null-pointer assignment followed by dereference.
+
+These checks are heuristic and may miss issues or produce false positives. They
+do not perform full parsing, type inference, control-flow analysis, or data-flow
+analysis. Compiler diagnostics remain in the separate compiler findings section
+and are identified by their tool source. Severity is an impact estimate, not a
+proof that a bug is present.
 
 ## Future Scope
 

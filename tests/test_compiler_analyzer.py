@@ -131,3 +131,56 @@ def test_compiler_error_fallback(analyzer):
 
     assert result["valid"] is False
     assert result["issues"][0].code == "COMPILER_ERROR"
+
+
+@pytest.mark.parametrize(
+    ("filename", "executable"),
+    [
+        ("sample.go", "gofmt"),
+        ("sample.php", "php"),
+        ("sample.rb", "ruby"),
+        ("sample.sh", "bash"),
+        ("sample.swift", "swiftc"),
+        ("sample.lua", "luac"),
+        ("sample.kt", "kotlinc"),
+        ("sample.ts", "tsc"),
+        ("sample.tsx", "tsc"),
+        ("sample.ps1", "pwsh"),
+        ("sample.dart", "dart"),
+        ("sample.r", "Rscript"),
+    ],
+)
+def test_extended_toolchains_are_registered(analyzer, filename, executable):
+    from src.languages.compiler_analyzer import COMMANDS
+
+    assert COMMANDS[__import__("pathlib").Path(filename).suffix][0] == executable
+    with patch("src.languages.compiler_analyzer.shutil.which", return_value=None):
+        result = analyzer.analyze("sample", filename)
+    assert result["available"] is False
+    assert "not installed" in result["message"]
+
+
+def test_php_success_output_is_not_reported_as_an_error(analyzer):
+    assert analyzer._parse_diagnostics(
+        "No syntax errors detected in sample.php", "php", "sample.php"
+    ) == []
+
+
+def test_shell_diagnostic_line_is_extracted(analyzer):
+    issues = analyzer._parse_diagnostics(
+        "sample.sh: line 8: syntax error near unexpected token", "bash", "sample.sh"
+    )
+    assert len(issues) == 1
+    assert issues[0].line == 8
+    assert issues[0].severity == Severity.ERROR
+
+
+def test_typescript_diagnostic_parsing_includes_line_and_column(analyzer):
+    issues = analyzer._parse_diagnostics(
+        "sample.ts(1,14): error TS1110: Type expected.", "tsc", "sample.ts"
+    )
+    assert len(issues) == 1
+    assert issues[0].code == "TS1110"
+    assert issues[0].line == 1
+    assert issues[0].column == 14
+    assert issues[0].severity == Severity.ERROR

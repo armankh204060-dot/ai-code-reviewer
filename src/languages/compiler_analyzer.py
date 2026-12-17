@@ -20,6 +20,19 @@ COMMANDS = {
     ".js": ("node", ["--check"]),
     ".java": ("javac", ["-proc:none", "-d"]),
     ".rs": ("rustc", ["--emit=metadata", "-o"]),
+    # Optional toolchains: checks are syntax/parse-oriented unless noted.
+    ".go": ("gofmt", ["-e", "-d"]),
+    ".php": ("php", ["-l"]),
+    ".rb": ("ruby", ["-c"]),
+    ".sh": ("bash", ["-n"]),
+    ".swift": ("swiftc", ["-parse"]),
+    ".lua": ("luac", ["-p"]),
+    ".kt": ("kotlinc", []),
+    ".ts": ("tsc", ["--noEmit", "--pretty", "false", "--skipLibCheck"]),
+    ".tsx": ("tsc", ["--noEmit", "--pretty", "false", "--skipLibCheck", "--jsx", "preserve"]),
+    ".ps1": ("pwsh", []),
+    ".dart": ("dart", ["analyze"]),
+    ".r": ("Rscript", ["--vanilla", "-e", "parse(file=commandArgs(trailingOnly=TRUE)[1])", "--"]),
 }
 
 GCC_PATTERN = re.compile(
@@ -33,6 +46,16 @@ RUST_HEADER = re.compile(
 )
 LOCATION_PATTERN = re.compile(r"(?m)^\s*-->\s+.*?:(\d+):(\d+)")
 NODE_LOCATION = re.compile(r"(?m)^.*?:(\d+)\s*$")
+GENERIC_LOCATION = re.compile(r"(?m)^.*?:(\d+)(?::(\d+))?:\s*(?:(warning|error):\s*)?(.+)$", re.I)
+PHP_LOCATION = re.compile(r"(?i)on line (\d+)")
+SHELL_LOCATION = re.compile(r"(?i): line (\d+):")
+TSC_PATTERN = re.compile(
+    r"(?m)^.*?\((\d+),(\d+)\):\s*(error|warning)\s+(TS\d+):\s*(.+)$"
+)
+DART_PATTERN = re.compile(
+    r"(?m)^\s*(error|warning)\s*-\s*.*?:(\d+):(\d+)\s*-\s*(.+)$",
+    re.I,
+)
 
 
 class CompilerAnalyzer:
@@ -98,6 +121,57 @@ class CompilerAnalyzer:
             issues.append(
                 self._issue("NODE_SYNTAX_ERROR", message, line, None, "error")
             )
+
+        elif executable == "tsc":
+            for match in TSC_PATTERN.finditer(output):
+                line, column, level, code, message = match.groups()
+                issues.append(self._issue(
+                    code, message, int(line), int(column), level.lower(),
+                ))
+
+        elif executable == "dart":
+            for match in DART_PATTERN.finditer(output):
+                level, line, column, message = match.groups()
+                issues.append(self._issue(
+                    "DART_" + level.upper(), message, int(line), int(column), level.lower(),
+                ))
+
+        elif executable in {"gofmt", "swiftc", "kotlinc"}:
+            for match in GENERIC_LOCATION.finditer(output):
+                line, column, level, message = match.groups()
+                level = (level or "error").lower()
+                issues.append(self._issue(
+                    f"{executable.upper()}_{level.upper()}", message,
+                    int(line), int(column) if column else None, level,
+                ))
+
+        elif executable == "php" and ("parse error" in output.lower() or "errors parsing" in output.lower()):
+            line_match = PHP_LOCATION.search(output)
+            issues.append(self._issue(
+                "PHP_SYNTAX_ERROR", output.strip(),
+                int(line_match.group(1)) if line_match else None, None, "error",
+            ))
+
+        elif executable == "ruby" and output.strip() and "Syntax OK" not in output:
+            line_match = re.search(r":(\d+):", output)
+            issues.append(self._issue(
+                "RUBY_SYNTAX_ERROR", output.strip(),
+                int(line_match.group(1)) if line_match else None, None, "error",
+            ))
+
+        elif executable == "bash" and output.strip():
+            line_match = SHELL_LOCATION.search(output)
+            issues.append(self._issue(
+                "SHELL_SYNTAX_ERROR", output.strip(),
+                int(line_match.group(1)) if line_match else None, None, "error",
+            ))
+
+        elif executable in {"luac", "Rscript"} and output.strip():
+            line_match = re.search(r":(\d+):", output)
+            issues.append(self._issue(
+                f"{executable.upper()}_PARSE_ERROR", output.strip(),
+                int(line_match.group(1)) if line_match else None, None, "error",
+            ))
 
         return issues
 
@@ -167,6 +241,22 @@ class CompilerAnalyzer:
                 elif executable == "rustc":
                     output_path = str(Path(directory) / "submission.rmeta")
                     command = [binary, *arguments, output_path, str(source_path)]
+                elif executable == "kotlinc":
+                    output_path = str(Path(directory) / "submission.jar")
+                    command = [binary, str(source_path), "-d", output_path]
+                elif executable == "tsc":
+                    command = [binary, *arguments, str(source_path)]
+                elif executable == "Rscript":
+                    command = [binary, *arguments, str(source_path)]
+                elif executable == "pwsh":
+                    # Fixed parser-only script; submitted PowerShell is never invoked.
+                    parser_script = (
+                        "$tokens=$null; $errors=$null; "
+                        "[System.Management.Automation.Language.Parser]::ParseFile("
+                        "$args[0], [ref]$tokens, [ref]$errors) | Out-Null; "
+                        "if ($errors.Count) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }"
+                    )
+                    command = [binary, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", parser_script, str(source_path)]
                 else:
                     command = [binary, *arguments, str(source_path)]
 
@@ -177,7 +267,7 @@ class CompilerAnalyzer:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=10,
+                    timeout=15,
                     check=False,
                     shell=False,
                 )
@@ -220,11 +310,11 @@ class CompilerAnalyzer:
             return {
                 "available": True,
                 "valid": False,
-                "message": "Compiler check timed out after 10 seconds.",
+                "message": "Compiler check timed out after 15 seconds.",
                 "issues": [
                     self._issue(
                         "COMPILER_TIMEOUT",
-                        "Compiler check timed out after 10 seconds.",
+                        "Compiler check timed out after 15 seconds.",
                         None,
                         None,
                         "error",

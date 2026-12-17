@@ -23,6 +23,10 @@ class Severity(StrEnum):
     """Normalized severity levels for static findings."""
 
     INFO = "info"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
     WARNING = "warning"
     ERROR = "error"
 
@@ -272,6 +276,30 @@ class SecurityAnalysisResult(BaseModel):
     error_message: str | None = None
 
 
+class BugFinding(BaseModel):
+    """Language-specific static bug warning with explicit heuristic provenance."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rule_id: str = Field(..., min_length=1)
+    language: Language
+    title: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    severity: Severity
+    line: int = Field(..., ge=1)
+    code_snippet: str
+    confidence: Literal["confirmed", "high", "medium", "low"]
+    suggested_fix: str = Field(..., min_length=1)
+    source: Literal["compiler", "linter", "heuristic"] = "heuristic"
+
+
+class BugAnalysisResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    findings: list[BugFinding] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
 class ReviewReport(BaseModel):
     """Complete analysis report combining verified results, estimates, and AI review."""
 
@@ -291,3 +319,4 @@ class ReviewReport(BaseModel):
     score: ScoreBreakdown
     ai_review: AIReviewResult
     security_result: SecurityAnalysisResult = Field(default_factory=SecurityAnalysisResult)
+    bug_analysis: BugAnalysisResult = Field(default_factory=BugAnalysisResult)

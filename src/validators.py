@@ -7,33 +7,11 @@ from pathlib import Path
 
 from src.models import Language, SubmissionInput
 
+from src.languages.registry import LANGUAGE_PROFILES
+
 _LANGUAGE_BY_EXTENSION = {
-    ".py": Language.PYTHON,
-    ".c": Language.C,
-    ".h": Language.CPP,
-    ".cpp": Language.CPP,
-    ".cc": Language.CPP,
-    ".cxx": Language.CPP,
-    ".hpp": Language.CPP,
-    ".java": Language.JAVA,
-    ".js": Language.JAVASCRIPT,
-    ".jsx": Language.JAVASCRIPT,
-    ".ts": Language.TYPESCRIPT,
-    ".tsx": Language.TYPESCRIPT,
-    ".html": Language.HTML,
-    ".css": Language.CSS,
-    ".sql": Language.SQL,
-    ".go": Language.GO,
-    ".rs": Language.RUST,
-    ".php": Language.PHP,
-    ".rb": Language.RUBY,
-    ".kt": Language.KOTLIN,
-    ".swift": Language.SWIFT,
-    ".dart": Language.DART,
-    ".r": Language.R,
-    ".sh": Language.SHELL,
-    ".ps1": Language.POWERSHELL,
-    ".lua": Language.LUA,
+    extension: Language(profile.language_value)
+    for extension, profile in LANGUAGE_PROFILES.items()
 }
 
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")

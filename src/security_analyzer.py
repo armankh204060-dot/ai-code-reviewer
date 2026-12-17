@@ -46,11 +46,46 @@ DANGEROUS_PATTERNS = [
         "SSL_VERIFICATION_DISABLED",
         "SSL certificate verification is disabled",
     ),
+    (
+        r"""\b(?:execute|executemany)\s*\(\s*f["']""",
+        "SQL_INJECTION_FSTRING",
+        "SQL query uses an f-string; parameterized queries are safer",
+    ),
+    (
+        r"""\b(?:execute|executemany)\s*\(\s*["'][^"']*(?:SELECT|INSERT|UPDATE|DELETE)[^"']*["']\s*\+""",
+        "SQL_INJECTION_CONCAT",
+        "SQL query appears to concatenate input; use parameterized queries",
+    ),
+    (
+        r"\.innerHTML\s*=",
+        "XSS_INNERHTML",
+        "Assigning untrusted content to innerHTML may cause XSS",
+    ),
+    (
+        r"\bdocument\.write\s*\(",
+        "XSS_DOCUMENT_WRITE",
+        "document.write() with untrusted content may cause XSS",
+    ),
+    (
+        r"\bdangerouslySetInnerHTML\s*=",
+        "XSS_DANGEROUS_HTML",
+        "dangerouslySetInnerHTML may render untrusted HTML",
+    ),
+    (
+        r"\b(?:open|send_file|FileResponse)\s*\(\s*(?:request\.(?:args|query_params|GET)|req\.(?:query|params)|params\[)",
+        "PATH_TRAVERSAL_RISK",
+        "File path may come directly from request input; validate and restrict paths",
+    ),
+    (
+        r"\bhashlib\.(?:md5|sha1)\s*\(",
+        "WEAK_HASH_ALGORITHM",
+        "MD5/SHA1 is unsuitable for security-sensitive hashing",
+    ),
 ]
 
 
 class SecurityAnalyzer:
-    """Basic pattern-based security checks for submitted source code."""
+    """Pattern-based security checks. Findings are potential risks, not proof."""
 
     def analyze(self, source_code: str, filename: str) -> SecurityAnalysisResult:
         findings: list[SecurityFinding] = []
@@ -78,10 +113,9 @@ class SecurityAnalyzer:
                     add_finding(line_number, code, message, severity)
 
             for pattern, code, message in DANGEROUS_PATTERNS:
-                if re.search(pattern, line):
+                if re.search(pattern, line, re.IGNORECASE):
                     add_finding(line_number, code, message, Severity.WARNING)
 
-        # Additional Python AST checks.
         if filename.lower().endswith(".py"):
             try:
                 tree = ast.parse(source_code)

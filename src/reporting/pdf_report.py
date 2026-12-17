@@ -103,8 +103,8 @@ def generate_pdf_report(report: ReviewReport) -> bytes:
         styles,
     )
     _append_security(story, report, styles)
+    _append_bug_findings(story, report, styles)
     _append_radon(story, report, styles)
-
 
     _append_complexity(story, report, styles)
     _append_execution(story, report, styles)
@@ -112,6 +112,7 @@ def generate_pdf_report(report: ReviewReport) -> bytes:
 
     document.build(story)
     return buffer.getvalue()
+
 
 def _append_security(
     story: list[Flowable],
@@ -128,7 +129,6 @@ def _append_security(
             styles["Normal"],
         )
     )
-
     if result.error_message:
         story.append(Paragraph(_paragraph_text(result.error_message), styles["Normal"]))
 
@@ -155,6 +155,31 @@ def _append_security(
     )
 
 
+def _append_bug_findings(story: list[Flowable], report: ReviewReport, styles: StyleSheet1) -> None:
+    result = report.bug_analysis
+    story.append(Paragraph("Language-Specific Bug Heuristics", styles["ReportHeading"]))
+    story.append(
+        Paragraph(
+            "These are heuristic warnings and require review; they are not confirmed bugs.",
+            styles["Normal"],
+        )
+    )
+    if not result.findings:
+        story.append(Paragraph("No matching bug patterns detected.", styles["Normal"]))
+    for finding in result.findings:
+        story.append(
+            _paragraph(
+                f"<b>{_paragraph_text(finding.rule_id)}</b> "
+                f"({_paragraph_text(finding.severity.value)}, line {finding.line}, "
+                f"{_paragraph_text(finding.confidence)}): {_paragraph_text(finding.title)}. "
+                f"{_paragraph_text(finding.description)} Suggested fix: "
+                f"{_paragraph_text(finding.suggested_fix)}<br/>Code: "
+                f"{_paragraph_text(finding.code_snippet)}",
+                styles["BodyText"],
+            )
+        )
+    for limitation in result.limitations:
+        story.append(Paragraph(_paragraph_text(limitation), styles["Normal"]))
 
 
 def _append_score(
@@ -298,7 +323,7 @@ def _append_complexity(
             f"estimated space complexity: {_paragraph_text(estimate.estimated_space)}; "
             f"maximum loop depth: {estimate.max_loop_depth}; "
             f"recursion detected: {estimate.has_recursion}. "
-            "These AST-based estimates are separate from Radon's metrics; Radon does not "
+            "These heuristic estimates are separate from Radon's metrics; Radon does not "
             "calculate Big-O. "
             f"{_paragraph_text(estimate.disclaimer)}",
             styles["Normal"],

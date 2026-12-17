@@ -10,6 +10,8 @@ from src.models import (
     AICodeSuggestion,
     AIReviewResult,
     ASTAnalysisResult,
+    BugAnalysisResult,
+    BugFinding,
     CodeIssue,
     ComplexityEstimate,
     DockerCommandDiagnostics,
@@ -106,6 +108,21 @@ def make_report() -> ReviewReport:
                 )
             ],
         ),
+        bug_analysis=BugAnalysisResult(
+            findings=[
+                BugFinding(
+                    rule_id="JS_LOOSE_EQUALITY",
+                    language="javascript",
+                    title="Loose equality",
+                    description="Type coercion may affect this branch.",
+                    severity="low",
+                    line=3,
+                    code_snippet="if (x == 1)",
+                    confidence="high",
+                    suggested_fix="Use strict equality after confirming types.",
+                )
+            ]
+        ),
     )
 
 
@@ -132,6 +149,9 @@ def test_pdf_contains_all_report_sections_and_is_downloadable_bytes() -> None:
         b"Docker cleanup diagnostics",
         b"cleanup denied",
         b"AI-Generated Review \\(Advisory\\)",
+        b"Language-Specific Bug Heuristics",
+        b"JS_LOOSE_EQUALITY",
+        b"Use strict equality",
         b"Typed addition",
         b"-> int:",
         b"not executed",

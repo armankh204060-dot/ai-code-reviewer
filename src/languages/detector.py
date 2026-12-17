@@ -1,36 +1,8 @@
-
-"""Language detection utilities for AI Code Reviewer."""
+"""Language detection utilities backed by the central capability registry."""
 
 from pathlib import Path
 
-SUPPORTED_LANGUAGES = {
-    ".py": "Python",
-    ".c": "C",
-    ".h": "C/C++ Header",
-    ".cpp": "C++",
-    ".cc": "C++",
-    ".cxx": "C++",
-    ".hpp": "C++",
-    ".java": "Java",
-    ".js": "JavaScript",
-    ".jsx": "JavaScript",
-    ".ts": "TypeScript",
-    ".tsx": "TypeScript",
-    ".html": "HTML",
-    ".css": "CSS",
-    ".sql": "SQL",
-    ".go": "Go",
-    ".rs": "Rust",
-    ".php": "PHP",
-    ".rb": "Ruby",
-    ".kt": "Kotlin",
-    ".swift": "Swift",
-    ".dart": "Dart",
-    ".r": "R",
-    ".sh": "Shell",
-    ".ps1": "PowerShell",
-    ".lua": "Lua",
-}
+from src.languages.registry import SUPPORTED_LANGUAGES
 
 
 def detect_language(filename: str) -> str:

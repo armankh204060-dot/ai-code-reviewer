@@ -83,6 +83,17 @@ def test_review_integrates_analysis_execution_ai_and_history(tmp_path: Path) -> 
     assert application.history()[0] == outcome.saved_record
 
 
+def test_language_bug_findings_are_saved_and_returned_in_review(tmp_path: Path) -> None:
+    application = CodeReviewApplication(
+        AppConfig(app_db_path=tmp_path / "reviews.db"), ai_reviewer=_FakeAIReviewer()
+    )
+    outcome = application.review("if (value == 1) { return; }", filename="sample.js")
+    assert outcome.report.bug_analysis.findings[0].rule_id == "JS_LOOSE_EQUALITY"
+    saved = application.get_saved_report(outcome.saved_record.id)
+    assert saved is not None
+    assert saved.bug_analysis == outcome.report.bug_analysis
+
+
 def test_analysis_does_not_invoke_execution_unless_requested(tmp_path: Path) -> None:
     sandbox = _FakeSandbox()
     application = CodeReviewApplication(

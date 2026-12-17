@@ -713,7 +713,8 @@ def _render_quality_page() -> None:
         )
     else:
         st.caption(
-            "Complexity and maintainability analysis are currently unavailable for this language. "
+            "Big-O is a language-neutral lexical heuristic for this language; it is not a full "
+            "parser and is informational only. Radon maintainability metrics are Python-only. "
             "Test points require verified execution inside Docker."
         )
     with st.expander("Detailed static-analysis findings"):
@@ -954,8 +955,10 @@ def _render_report(report: ReviewReport) -> None:
         st.subheader("Heuristic time and space estimates")
         st.caption(estimate.disclaimer)
         st.caption(
-            "These AST-based estimates are separate from Radon's metrics; "
-            "Radon does not calculate Big-O."
+            ("These AST-based estimates are separate from Radon's metrics; "
+             "Radon does not calculate Big-O.") if report.language.value == "python" else
+            ("These language-neutral lexical estimates are separate from Radon's metrics; "
+             "Radon does not calculate Big-O.")
         )
         cols = st.columns(2)
         cols[0].metric("Time complexity (heuristic estimate)", estimate.estimated_time)
