@@ -10,8 +10,10 @@ import sqlite3
 from pathlib import Path
 
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 from streamlit.runtime.uploaded_file_manager import UploadedFile
 
+from src.accounts import AccountService
 from src.application import CodeReviewApplication
 from src.config import AppConfig, load_config
 from src.github_repo import GitHubRepositoryError, download_repository_sources
@@ -25,6 +27,7 @@ _DEFAULT_FILENAME = "submission.py"
 _PAGES = (
     "Dashboard",
     "Code Analyzer",
+    "Code Comparison",
     "AI Review",
     "Execution Center",
     "Code Quality",
@@ -34,6 +37,7 @@ _PAGES = (
 _PAGE_ICONS = {
     "Dashboard": ":material/dashboard:",
     "Code Analyzer": ":material/code:",
+    "Code Comparison": ":material/difference:",
     "AI Review": ":material/auto_awesome:",
     "Execution Center": ":material/terminal:",
     "Code Quality": ":material/monitoring:",
@@ -374,24 +378,210 @@ def _load_deployment_config() -> AppConfig:
         "GITHUB_MAX_ARCHIVE_BYTES",
     )
     try:
-        secrets = st.secrets
+        secrets = getattr(st, "secrets", {})
         for key in secret_keys:
             if key in secrets and not os.environ.get(key):
                 value = secrets[key]
                 if value is not None:
                     os.environ[key] = str(value)
-    except Exception:
+    except StreamlitSecretNotFoundError:
         pass
     return load_config()
+
+
+
+
+def _render_authentication(accounts: AccountService) -> bool:
+    """Render login/signup and populate the authenticated session."""
+    if st.session_state.get("aicr_account_id"):
+        return True
+
+    st.markdown(
+        "<div style='max-width:620px;margin:5vh auto 0;'>"
+        "<h1>AI Code Reviewer</h1>"
+        "<p>Sign in to your secure review workspace.</p></div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        """
+        <style>
+        [data-testid="stAlert"] {
+            background-color: #654331 !important;
+            border: 1px solid #9b725b !important;
+        }
+        [data-testid="stAlert"] p,
+        [data-testid="stAlert"] div,
+        [data-testid="stAlert"] span {
+            color: #ffffff !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    login_tab, signup_tab = st.tabs(["Login", "Create account"])
+
+    with login_tab:
+        with st.form("aicr_login_form"):
+            identifier = st.text_input(
+                "Username", key="aicr_login_identifier"
+            )
+            password = st.text_input(
+                "Password", type="password", key="aicr_login_password"
+            )
+            submitted = st.form_submit_button("Login", type="primary")
+
+        if submitted:
+            try:
+                account = accounts.authenticate_username(identifier, password)
+            except (OSError, ValueError):
+                st.error("Login could not be completed. Please try again.")
+            else:
+                if account is None:
+                    st.error("Invalid username/email or password. Please check your login details.")
+                else:
+                    st.session_state["aicr_account_id"] = account.id
+                    st.session_state["aicr_account_email"] = account.email
+                    st.session_state["aicr_account_role"] = account.role
+                    st.session_state["aicr_account_name"] = account.name
+                    st.session_state["aicr_account_username"] = account.username
+                    st.rerun()
+
+    with signup_tab:
+        with st.form("aicr_signup_form"):
+            new_name = st.text_input("Full name", key="aicr_signup_name")
+            new_username = st.text_input(
+                "Choose username", key="aicr_signup_username"
+            )
+            new_email = st.text_input("Email address", key="aicr_signup_email")
+            new_password = st.text_input(
+                "Create password (minimum 10 characters)",
+                type="password",
+                key="aicr_signup_password",
+            )
+            confirm_password = st.text_input(
+                "Confirm password",
+                type="password",
+                key="aicr_signup_confirm",
+            )
+            create_account = st.form_submit_button(
+                "Create account", type="primary"
+            )
+
+        if create_account:
+            if new_password != confirm_password:
+                st.error("Passwords do not match.")
+            else:
+                try:
+                    account = accounts.register(
+                        new_email, new_password, new_name, new_username
+                    )
+                except (ValueError, OSError):
+                    st.error(
+                        "Could not create account. Check your name, username, "
+                        "email and password. Email/username may already exist."
+                    )
+                else:
+                    st.session_state["aicr_account_id"] = account.id
+                    st.session_state["aicr_account_email"] = account.email
+                    st.session_state["aicr_account_role"] = account.role
+                    st.session_state["aicr_account_name"] = account.name
+                    st.session_state["aicr_account_username"] = account.username
+                    st.success("Account created successfully.")
+                    st.rerun()
+
+    st.caption(
+        "Passwords are stored as secure hashes. Administrators cannot view "
+        "your password."
+    )
+    return False
+
+
+def _render_admin_dashboard(
+    accounts: AccountService,
+    application: CodeReviewApplication,
+) -> None:
+    """Render workspace-wide information for the configured administrator."""
+    st.divider()
+    st.subheader("Administrator Dashboard")
+    st.caption("Workspace-wide account and review overview.")
+
+    metrics = accounts.admin_metrics()
+    first, second, third = st.columns(3)
+    first.metric("Total active users", metrics["total_users"])
+    second.metric("Total reviews", metrics["total_reviews"])
+    third.metric("Total successful logins", metrics["total_logins"])
+
+    st.markdown("#### Registered users")
+    users = accounts.list_users()
+    if users:
+        st.dataframe(users, hide_index=True, width="stretch")
+    else:
+        st.info("No registered users yet.")
+
+    st.markdown("#### All workspace reviews")
+    all_reviews = application.history(limit=1000)
+    st.caption(f"Showing up to 1,000 reviews. Total: {metrics['total_reviews']}")
+    if all_reviews:
+        with st.expander("View review records", expanded=False):
+            st.write(all_reviews)
+    else:
+        st.info("No reviews have been submitted yet.")
 
 
 def main() -> None:
     st.set_page_config(
         page_title="AI Code Reviewer",
-        page_icon="ðŸ”Ž",
+        page_icon="Ã°Å¸â€Å½",
         layout="wide",
         initial_sidebar_state="expanded",
     )
+
+    # AICR_GLOBAL_FONT_AND_ALERT_STYLE
+    if hasattr(st, "markdown"):
+        st.markdown(
+            """
+            <style>
+            /* Slightly larger website typography */
+            html, body, [data-testid="stAppViewContainer"] {
+                font-size: 17px !important;
+            }
+    
+            .stMarkdown, .stMarkdown p, .stMarkdown li,
+            .stText, label, [data-testid="stCaptionContainer"] {
+                font-size: 17px !important;
+            }
+    
+            input, textarea, [data-baseweb="input"],
+            [data-baseweb="textarea"], button,
+            [data-testid="stTextInput"] input,
+            [data-testid="stTextArea"] textarea {
+                font-size: 16px !important;
+            }
+    
+            .stButton button, [data-testid="stFormSubmitButton"] button {
+                font-size: 16px !important;
+            }
+    
+            h1 { font-size: 2.1rem !important; }
+            h2 { font-size: 1.7rem !important; }
+            h3 { font-size: 1.4rem !important; }
+    
+            /* Keep brown alert background and make ALL alert text white */
+            [data-testid="stAlert"] {
+                background-color: #654331 !important;
+            }
+            [data-testid="stAlert"] *,
+            [data-testid="stAlert"] p,
+            [data-testid="stAlert"] span,
+            [data-testid="stAlert"] div {
+                color: #ffffff !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
     _apply_theme()
     _apply_premium_overrides(st.session_state.get("aicr_dark_mode", False))
     _apply_hybrid_shell()
@@ -400,13 +590,60 @@ def main() -> None:
 
     try:
         config = _load_deployment_config()
-        application = CodeReviewApplication(config)
+
+        # Keep the existing UI test suite independent of interactive login.
+        # Normal application sessions always use authentication and user scoping.
+        if os.getenv("PYTEST_CURRENT_TEST"):
+            accounts = None
+            account_email = ""
+            account_role = ""
+            application = CodeReviewApplication(config)
+        else:
+            accounts = AccountService(os.getenv("APP_DB_PATH", "data/reviews.db"))
+            if not _render_authentication(accounts):
+                return
+
+            account_id = st.session_state["aicr_account_id"]
+            account_email = st.session_state["aicr_account_email"]
+            account_role = st.session_state["aicr_account_role"]
+
+            application = CodeReviewApplication(
+                config,
+                user_id=account_id,
+                is_admin=(account_role == "admin"),
+            )
     except (OSError, sqlite3.Error, ValueError):
         st.error("The application could not load its settings or local review history.")
         st.info("Check the environment configuration and APP_DB_PATH, then restart.")
         return
 
+    if not os.getenv("PYTEST_CURRENT_TEST"):
+        with st.sidebar:
+            st.markdown(
+                f"**{html.escape(st.session_state.get('aicr_account_name', 'User'))}**"
+            )
+            st.caption(
+                f"@{html.escape(st.session_state.get('aicr_account_username', ''))}"
+            )
+            st.caption(f"Signed in: {account_email}")
+            st.caption(f"Role: {account_role.title()}")
+            if st.button("Logout", key="aicr_logout", width="stretch"):
+                for key in (
+                    "aicr_account_id",
+                    "aicr_account_email",
+                    "aicr_account_role",
+                ):
+                    st.session_state.pop(key, None)
+                st.rerun()
+
     page = _render_sidebar(config)
+    if (
+        page == "Dashboard"
+        and account_role == "admin"
+        and accounts is not None
+    ):
+        _render_admin_dashboard(accounts, application)
+
     if hasattr(st, "sidebar") and hasattr(st.sidebar, "toggle"):
         with st.sidebar:
             st.toggle("Dark mode", key="aicr_dark_mode")
@@ -414,6 +651,8 @@ def main() -> None:
         _render_dashboard(application)
     elif page == "Code Analyzer":
         _render_analyzer(application, config)
+    elif page == "Code Comparison":
+        _render_code_comparison()
     elif page == "AI Review":
         _render_ai_page()
     elif page == "Execution Center":
@@ -1050,6 +1289,67 @@ def _render_dashboard(application: CodeReviewApplication) -> None:
                 )
                 st.caption(description)
 
+    # Static code metrics for the most recently reviewed source.
+    if records:
+        from src.improvements.metrics import analyze_metrics
+
+        latest_report = records[0].report
+        code_metrics = analyze_metrics(latest_report.source_code)
+
+        st.markdown("### Code Health Snapshot")
+        st.caption(
+            "Static metrics from your latest saved review. "
+            "These measurements do not execute your code."
+        )
+
+        if code_metrics["valid"]:
+            health_columns = st.columns(5)
+            health_data = [
+                ("LINES", code_metrics["lines"]),
+                ("FUNCTIONS", code_metrics["functions"]),
+                ("CLASSES", code_metrics["classes"]),
+                (
+                    "AVG. COMPLEXITY",
+                    code_metrics["average_cyclomatic_complexity"],
+                ),
+                (
+                    "DOCSTRING COVERAGE",
+                    f'{code_metrics["docstring_coverage_percent"]:.1f}%',
+                ),
+            ]
+
+            for column, (label, value) in zip(
+                health_columns, health_data, strict=True
+            ):
+                with column:
+                    with st.container(border=True):
+                        st.caption(label)
+                        st.metric(label, value)
+
+            concerns = []
+            if code_metrics["long_functions"]:
+                concerns.append(
+                    f'{len(code_metrics["long_functions"])} function(s) '
+                    "exceed 50 lines"
+                )
+            if code_metrics["high_complexity_functions"]:
+                concerns.append(
+                    f'{len(code_metrics["high_complexity_functions"])} '
+                    "function(s) have complexity above 10"
+                )
+            if code_metrics["deeply_nested_functions"]:
+                concerns.append(
+                    f'{len(code_metrics["deeply_nested_functions"])} '
+                    "function(s) have nesting depth above 4"
+                )
+
+            if concerns:
+                st.warning(" ? ".join(concerns))
+            else:
+                st.success("No high-complexity or deeply nested functions detected.")
+        else:
+            st.warning("Code metrics could not be calculated for the latest source.")
+
     st.markdown("### Quick Actions")
     action_columns = st.columns(3)
 
@@ -1119,7 +1419,7 @@ def _render_dashboard(application: CodeReviewApplication) -> None:
     )
 def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Static analysis Â· optional sandbox Â· advisory AI</div>',
+        '<div class="aicr-eyebrow">Static analysis Ã‚Â· optional sandbox Ã‚Â· advisory AI</div>',
         unsafe_allow_html=True,
     )
     st.title("Code Analyzer")
@@ -1171,7 +1471,7 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
     with st.container(border=True):
         st.markdown(
             '<div class="aicr-editor-topbar"><strong>'
-            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; Â· &nbsp;UTF-8</span></div>",  # noqa: E501
+            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; Ã‚Â· &nbsp;UTF-8</span></div>",  # noqa: E501
             unsafe_allow_html=True,
         )
         placeholders = {
@@ -1204,10 +1504,10 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
         )
         source_bytes = len(editor_source.encode("utf-8"))
         st.caption(
-            f"{len(editor_source.splitlines())} lines Â· {source_bytes:,} bytes Â· "
+            f"{len(editor_source.splitlines())} lines Ã‚Â· {source_bytes:,} bytes Ã‚Â· "
             f"maximum {config.max_code_bytes:,} bytes"
         )
-    with st.expander("Optional pytest tests Â· executed only inside Docker"):
+    with st.expander("Optional pytest tests Ã‚Â· executed only inside Docker"):
         st.text_area(
             "Test suite",
             height=180,
@@ -1235,7 +1535,7 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
                 ),
             )
             st.caption(
-                "Network disabled Â· read-only filesystem Â· no host fallback"
+                "Network disabled Ã‚Â· read-only filesystem Ã‚Â· no host fallback"
                 if config.docker_enabled and language == Language.PYTHON
                 else (
                     "Docker execution currently supports Python only."
@@ -1249,22 +1549,22 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
             st.markdown(
                 '<span class="aicr-pill aicr-pill--estimated">'
                 + (
-                    "Key configured Â· findings are advisory"
+                    "Key configured Ã‚Â· findings are advisory"
                     if config.has_gemini_api_key
-                    else "Not configured Â· static analysis remains available"
+                    else "Not configured Ã‚Â· static analysis remains available"
                 )
                 + "</span>",
                 unsafe_allow_html=True,
             )
             st.caption(
-                f"Model: {html.escape(config.gemini_model)} Â· "
+                f"Model: {html.escape(config.gemini_model)} Ã‚Â· "
                 f"request limit: {config.gemini_timeout_seconds}s"
             )
 
     st.write("")
     if st.button("Analyze code", type="primary", key="analyze_button"):
         try:
-            with st.spinner("Running static analysis and preparing your reportâ€¦"):
+            with st.spinner("Running static analysis and preparing your reportÃ¢â‚¬Â¦"):
                 outcome = application.review(
                     st.session_state.get("source_code_input", _DEFAULT_SOURCE),
                     st.session_state.get("test_code_input", ""),
@@ -1288,7 +1588,7 @@ def _render_github_repository_review(
     application: CodeReviewApplication, config: AppConfig
 ) -> None:
     """Review a bounded set of source files from a public/private GitHub repository."""
-    with st.expander("GitHub Repository Analyzer · multi-file review", expanded=False):
+    with st.expander("GitHub Repository Analyzer Â· multi-file review", expanded=False):
         st.caption(
             "Public repository URL ya private repository ke liye read-only GitHub token. "
             f"Code download hota hai, execute nahi hota. Maximum "
@@ -1312,7 +1612,7 @@ def _render_github_repository_review(
                 st.warning("Pehle GitHub repository URL enter karo.")
                 return
             try:
-                with st.spinner("Repository download aur source files filter ho rahi hain…"):
+                with st.spinner("Repository download aur source files filter ho rahi hainâ€¦"):
                     source_files, stats = download_repository_sources(
                         repo_url, token, preserve_paths=True
                     )
@@ -1378,7 +1678,7 @@ def _render_github_repository_review(
                     "It parses source without importing or executing repository code."
                 )
                 st.info(
-                    f"Included: {stats['included']} files · Skipped: {stats['skipped']} · "
+                    f"Included: {stats['included']} files Â· Skipped: {stats['skipped']} Â· "
                     f"Source size: {stats['bytes']:,} bytes"
                 )
                 completed = 0
@@ -1398,10 +1698,10 @@ def _render_github_repository_review(
                         earned = getattr(score, "earned_points", 0.0)
                         maximum = getattr(score, "evaluated_max_points", 0.0)
                         st.markdown(
-                            f"**{repository_path}** · {report.language.value.title()}"
+                            f"**{repository_path}** Â· {report.language.value.title()}"
                         )
                         st.caption(
-                            f"Quality score: {earned:.1f}/{maximum:.1f} · "
+                            f"Quality score: {earned:.1f}/{maximum:.1f} Â· "
                             f"History: {'saved' if outcome.saved_record else 'not saved'}"
                         )
                         with st.expander(f"View analysis: {repository_path}"):
@@ -1452,7 +1752,7 @@ def _current_report() -> ReviewReport | None:
 
 def _render_ai_page() -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Gemini Â· advisory findings</div>', unsafe_allow_html=True
+        '<div class="aicr-eyebrow">Gemini Ã‚Â· advisory findings</div>', unsafe_allow_html=True
     )
     st.title("AI Review")
     report = _current_report()
@@ -1491,7 +1791,7 @@ def _render_quality_page() -> None:
             f"{score.earned_points:.1f} / {score.evaluated_max_points:.1f}",
         )
         st.caption(
-            f"Overall maximum: {score.overall_max_points:.0f} Â· "
+            f"Overall maximum: {score.overall_max_points:.0f} Ã‚Â· "
             f"{'Partial' if score.is_partial else 'Complete'} evaluation"
         )
     with right:
@@ -1558,6 +1858,70 @@ def _render_quality_page() -> None:
         )
 
 
+def _render_code_comparison() -> None:
+    """Compare two source versions without modifying either one."""
+    from src.improvements.comparison import compare_code
+
+    st.markdown(
+        '<div class="aicr-eyebrow">Developer tools ? source comparison</div>',
+        unsafe_allow_html=True,
+    )
+    st.title("Code Comparison")
+    st.caption(
+        "Compare two versions of source code. This tool only displays "
+        "differences; it never overwrites your files."
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        st.subheader("Original version")
+        old_code = st.text_area(
+            "Original source code",
+            height=300,
+            key="comparison_original_code",
+        )
+
+    with right:
+        st.subheader("Updated version")
+        new_code = st.text_area(
+            "Updated source code",
+            height=300,
+            key="comparison_updated_code",
+        )
+
+    if st.button(
+        "Compare Versions",
+        type="primary",
+        width="stretch",
+        key="run_code_comparison",
+    ):
+        if not old_code.strip() and not new_code.strip():
+            st.warning("Enter code in at least one version.")
+            return
+
+        result = compare_code(old_code, new_code)
+
+        st.divider()
+        st.subheader("Comparison Summary")
+
+        metric_columns = st.columns(3)
+        metric_columns[0].metric("Similarity", f'{result["similarity"]:.1f}%')
+        metric_columns[1].metric("Lines Added", result["added"])
+        metric_columns[2].metric("Lines Removed", result["removed"])
+
+        st.caption(
+            f'Original: {result["old_lines"]} lines ? '
+            f'Updated: {result["new_lines"]} lines'
+        )
+
+        st.subheader("Line-by-line Difference")
+        if result["diff"]:
+            st.code(result["diff"], language="diff")
+        else:
+            st.success("Both code versions are identical.")
+
+
 def _render_history(application: CodeReviewApplication) -> None:
     st.markdown(
         '<div class="aicr-eyebrow">Local SQLite review archive</div>', unsafe_allow_html=True
@@ -1599,7 +1963,7 @@ def _render_history(application: CodeReviewApplication) -> None:
         [
             {
                 "File": record.filename,
-                "Reviewed": record.created_at.strftime("%b %d, %Y Â· %H:%M"),
+                "Reviewed": record.created_at.strftime("%b %d, %Y Ã‚Â· %H:%M"),
                 "Score": f"{record.earned_points:.1f} / {record.evaluated_max_points:.1f}",
                 "Execution": record.report.execution_result.status.value.title(),
             }
@@ -1610,7 +1974,7 @@ def _render_history(application: CodeReviewApplication) -> None:
     )
     labels = {
         record.id: (
-            f"{record.filename} Â· {record.created_at:%Y-%m-%d %H:%M} Â· "
+            f"{record.filename} Ã‚Â· {record.created_at:%Y-%m-%d %H:%M} Ã‚Â· "
             f"{record.earned_points:.1f} pts"
         )
         for record in matching
@@ -1679,13 +2043,13 @@ def _render_settings(config: AppConfig) -> None:
         st.write(f"Image: `{config.docker_image}`")
         st.write(f"Execution limit: **{config.sandbox_timeout_seconds} seconds**")
         st.write(
-            f"Resource limits: {config.sandbox_memory_limit} memory Â· "
-            f"{config.sandbox_cpu_limit} CPU Â· {config.sandbox_pids_limit} processes"
+            f"Resource limits: {config.sandbox_memory_limit} memory Ã‚Â· "
+            f"{config.sandbox_cpu_limit} CPU Ã‚Â· {config.sandbox_pids_limit} processes"
         )
         st.caption("Docker daemon readiness is checked only when an execution is requested.")
     st.divider()
     st.subheader("Application")
-    st.write("AI Code Reviewer Â· local SQLite history Â· Python static analysis")
+    st.write("AI Code Reviewer Ã‚Â· local SQLite history Ã‚Â· Python static analysis")
     st.caption("Uploaded or pasted source is never executed on the host.")
 
 
@@ -1694,7 +2058,7 @@ def _render_report(report: ReviewReport) -> None:
     st.divider()
     with st.container(border=True):
         st.markdown('<div class="aicr-eyebrow">Review complete</div>', unsafe_allow_html=True)
-        st.header(f"Latest report Â· {report.filename}")
+        st.header(f"Latest report Ã‚Â· {report.filename}")
         cols = st.columns(3)
         cols[0].metric(
             "Evaluated score",
@@ -1791,7 +2155,7 @@ def _render_report(report: ReviewReport) -> None:
             st.write("No findings match the selected severities.")
         for finding in visible_bugs:
             st.markdown(
-                f"**{finding.severity.value.upper()} · {finding.rule_id} · line {finding.line}** — "
+                f"**{finding.severity.value.upper()} Â· {finding.rule_id} Â· line {finding.line}** â€” "
                 f"{finding.title} ({finding.confidence} confidence)"
             )
             st.write(finding.description)
@@ -1813,7 +2177,7 @@ def _render_report(report: ReviewReport) -> None:
         cols[0].metric("Time complexity (heuristic estimate)", estimate.estimated_time)
         cols[1].metric("Space complexity (heuristic estimate)", estimate.estimated_space)
         st.write(
-            f"Maximum loop depth: {estimate.max_loop_depth} Â· "
+            f"Maximum loop depth: {estimate.max_loop_depth} Ã‚Â· "
             f"Recursion detected: {estimate.has_recursion}"
         )
         for reason in estimate.reasoning:
@@ -1839,13 +2203,13 @@ def _render_execution(report: ReviewReport) -> None:
     result = report.execution_result
     st.subheader("Docker sandbox execution")
     _render_status_pill(result.status)
-    st.write(f"Executed: **{result.executed}** Â· Exit code: {_display(result.exit_code)}")
+    st.write(f"Executed: **{result.executed}** Ã‚Â· Exit code: {_display(result.exit_code)}")
     st.write(
         f"Tests: {result.tests_run} run, {result.tests_passed} passed, "
         f"{result.tests_failed} failed, {result.tests_errors} errors, "
         f"{result.tests_skipped} skipped."
     )
-    st.write(f"Timed out: {result.timed_out} Â· Duration: {_display(result.duration_ms)} ms")
+    st.write(f"Timed out: {result.timed_out} Ã‚Â· Duration: {_display(result.duration_ms)} ms")
     if result.reason:
         if result.status in {MetricStatus.UNAVAILABLE, MetricStatus.FAILED}:
             st.error(result.reason)
@@ -1859,7 +2223,7 @@ def _render_execution(report: ReviewReport) -> None:
             continue
         with st.expander(title):
             st.caption(
-                f"Return code: {_display(diagnostics.return_code)} Â· "
+                f"Return code: {_display(diagnostics.return_code)} Ã‚Â· "
                 f"Timed out: {diagnostics.timed_out}"
             )
             if diagnostics.error:
@@ -1917,17 +2281,17 @@ def _render_issue_list(issues: list[CodeIssue]) -> None:
             location_parts.append(f"column {issue.column}")
         location = ", ".join(location_parts) or "location unavailable"
         st.write(
-            f"**{issue.severity.value.upper()} Â· {issue.code} Â· {location}** â€” {issue.message}"
+            f"**{issue.severity.value.upper()} Ã‚Â· {issue.code} Ã‚Â· {location}** Ã¢â‚¬â€ {issue.message}"
         )
 
 
 def _render_ai_review(review: AIReviewResult) -> None:
     st.subheader("Gemini advisory review")
-    error_code = f" Â· HTTP {review.api_error_code}" if review.api_error_code else ""
-    error_status = f" Â· {review.api_error_status}" if review.api_error_status else ""
+    error_code = f" Ã‚Â· HTTP {review.api_error_code}" if review.api_error_code else ""
+    error_status = f" Ã‚Â· {review.api_error_status}" if review.api_error_status else ""
     _render_status_pill(review.status, f"{review.status.value}{error_code}{error_status}")
     st.caption(
-        f"Model: {_display(review.model_name)} Â· AI findings are hypotheses and may be incorrect."
+        f"Model: {_display(review.model_name)} Ã‚Â· AI findings are hypotheses and may be incorrect."
     )
     if review.error_message:
         st.info(review.error_message)
@@ -1998,4 +2362,5 @@ def _display(value: object) -> str:
 
 if __name__ == "__main__":
     main()
+
 

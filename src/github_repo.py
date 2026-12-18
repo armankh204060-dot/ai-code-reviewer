@@ -1,4 +1,4 @@
-"""Safe, bounded GitHub repository source downloader using the Git Trees API."""
+﻿"""Safe, bounded GitHub repository source downloader using the Git Trees API."""
 from __future__ import annotations
 
 import base64
@@ -45,18 +45,41 @@ def parse_github_url(url: str) -> tuple[str, str]:
     return owner, repo
 
 
-def _request(url: str, token: str = "", max_bytes: int | None = None) -> bytes:
+def _validate_api_url(url: str) -> None:
+    """Allow requests only to the official GitHub API over HTTPS."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        valid = (
+            parsed.scheme == "https"
+            and parsed.hostname == "api.github.com"
+            and parsed.port in (None, 443)
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.fragment
+        )
+    except ValueError:
+        valid = False
+
+    if not valid:
+        raise GitHubRepositoryError(
+            "GitHub API request rejected: only official HTTPS API URLs are allowed."
+        )
+
+
+def _request(url: str, token: str | None = None, max_bytes: int | None = None) -> bytes:
+    _validate_api_url(url)
     limit = max_bytes or load_config().github_max_archive_bytes
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "AI-Code-Reviewer/1.0",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    if token.strip():
-        headers["Authorization"] = f"Bearer {token.strip()}"
+    clean_token = (token or "").strip()
+    if clean_token:
+        headers["Authorization"] = f"Bearer {clean_token}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310 - URL validated against official HTTPS GitHub API host
             data = response.read(limit + 1)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -82,7 +105,7 @@ def _request(url: str, token: str = "", max_bytes: int | None = None) -> bytes:
     return data
 
 
-def _json_request(url: str, token: str, max_bytes: int) -> dict:
+def _json_request(url: str, token: str | None, max_bytes: int) -> dict:
     try:
         result = json.loads(_request(url, token, max_bytes).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -93,7 +116,7 @@ def _json_request(url: str, token: str, max_bytes: int) -> dict:
 
 
 def _get_tree_entries(
-    api_base: str, branch: str, token: str, max_bytes: int
+    api_base: str, branch: str, token: str | None, max_bytes: int
 ) -> list[dict]:
     """Get a recursive tree; fall back to directory traversal if GitHub truncates it."""
     encoded_branch = urllib.parse.quote(branch, safe="")
@@ -150,7 +173,7 @@ def _get_tree_entries(
 
 def download_repository_sources(
     url: str,
-    token: str = "",
+    token: str | None = None,
     config: AppConfig | None = None,
     *,
     preserve_paths: bool = False,
@@ -251,3 +274,5 @@ def download_repository_sources(
         "skipped": skipped,
         "bytes": total,
     }
+
+

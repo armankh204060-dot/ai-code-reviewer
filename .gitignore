@@ -57,3 +57,10 @@ analyze_project.py
 analyze_quality.py
 code_improvement.py
 repository_architecture.py
+
+# Local patch scripts and timestamped backups
+*.before*
+_patch_*.py
+_fix_*.py
+phase3_autofix_install.py
+improvements_app.py

@@ -1,10 +1,10 @@
-"""Ruff integration that checks source from stdin without executing it."""
+﻿"""Ruff integration that checks source from stdin without executing it."""
 
 from __future__ import annotations
 
 import json
 import shutil
-import subprocess
+import subprocess  # nosec B404 - controlled local executable; no shell
 import sys
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,7 @@ class RuffAnalyzer:
             "-",
         ]
         try:
-            completed = subprocess.run(
+            completed = subprocess.run(  # nosec B603 - fixed argv, shell disabled, bounded timeout
                 command,
                 input=source_code,
         encoding="utf-8",
@@ -46,6 +46,7 @@ class RuffAnalyzer:
                 capture_output=True,
                 text=True,
                 check=False,
+                shell=False,
                 timeout=self.timeout_seconds,
             )
         except subprocess.TimeoutExpired:
@@ -109,3 +110,4 @@ class RuffAnalyzer:
             ),
             confidence="detected",
         )
+

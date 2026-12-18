@@ -5,9 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from src.models import Language, SubmissionInput
-
 from src.languages.registry import LANGUAGE_PROFILES
+from src.models import Language, SubmissionInput
 
 _LANGUAGE_BY_EXTENSION = {
     extension: Language(profile.language_value)

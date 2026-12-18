@@ -70,9 +70,13 @@ class CodeReviewApplication:
         repository: SQLiteReviewRepository | None = None,
         sandbox_runner: _SandboxRunner | None = None,
         ai_reviewer: _AIReviewer | None = None,
+        user_id: str | None = None,
+        is_admin: bool = False,
     ) -> None:
         self.config = config
         self.repository = repository or SQLiteReviewRepository(config.app_db_path)
+        self.user_id = user_id
+        self.is_admin = is_admin
         self.sandbox_runner = sandbox_runner or DockerSandboxRunner(config)
         self.ai_reviewer = ai_reviewer or GeminiCodeReviewer(config)
         self.ast_analyzer = ASTAnalyzer()
@@ -197,7 +201,12 @@ class CodeReviewApplication:
             bug_analysis=bug_analysis,
         )
         try:
-            saved_record = self.repository.create(report)
+            if self.user_id is None:
+                saved_record = self.repository.create(report)
+            else:
+                saved_record = self.repository.create(
+                    report, user_id=self.user_id
+                )
         except (OSError, sqlite3.Error):
             return ReviewOutcome(
                 report=report,
@@ -206,15 +215,48 @@ class CodeReviewApplication:
             )
         return ReviewOutcome(report=report, saved_record=saved_record)
 
+
+    def generate_fix(
+        self,
+        source_code: str,
+        filename: str,
+        review_findings: list[str] | None = None,
+    ) -> dict[str, object]:
+        """Generate an AI correction without executing or changing source files."""
+        method = getattr(self.ai_reviewer, "generate_fix", None)
+        if not callable(method):
+            return {
+                "success": False,
+                "error": "The configured AI reviewer does not support Auto-Fix.",
+            }
+        return method(
+            source_code,
+            filename,
+            review_findings=review_findings,
+        )
+
     def history(self, *, limit: int = 20) -> list[ReviewRecord]:
-        """Return recent saved review records."""
-        return self.repository.list(limit=limit)
+        """Return recent saved review records for the current account."""
+        if self.user_id is None:
+            return self.repository.list(limit=limit)
+        return self.repository.list(
+            limit=limit, user_id=self.user_id, is_admin=self.is_admin
+        )
 
     def dashboard_metrics(self) -> dict[str, int | float]:
-        """Return persisted review aggregates for the Streamlit dashboard."""
-        return self.repository.dashboard_metrics()
+        """Return dashboard aggregates for the current account."""
+        if self.user_id is None:
+            return self.repository.dashboard_metrics()
+        return self.repository.dashboard_metrics(
+            user_id=self.user_id, is_admin=self.is_admin
+        )
 
     def get_saved_report(self, review_id: str) -> ReviewReport | None:
-        """Load a previously saved full report by its local review ID."""
-        record = self.repository.get(review_id)
+        """Load a saved report visible to the current account."""
+        if self.user_id is None:
+            record = self.repository.get(review_id)
+        else:
+            record = self.repository.get(
+                review_id, user_id=self.user_id, is_admin=self.is_admin
+            )
         return record.report if record is not None else None

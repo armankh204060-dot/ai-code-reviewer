@@ -65,7 +65,7 @@ def main() -> None:
     elif page == "Code Analyzer":
         _render_analyzer(application, config)
     elif page == "AI Review":
-        _render_ai_page()
+        _render_ai_page(application)
     elif page == "Execution Center":
         _render_execution_page()
     elif page == "Code Quality":
@@ -624,7 +624,7 @@ def _current_report() -> ReviewReport | None:
     return report if isinstance(report, ReviewReport) else None
 
 
-def _render_ai_page() -> None:
+def _render_ai_page(application: CodeReviewApplication) -> None:
     st.markdown(
         '<div class="aicr-eyebrow">Gemini · advisory findings</div>', unsafe_allow_html=True
     )
@@ -634,6 +634,84 @@ def _render_ai_page() -> None:
         _empty_report_prompt("Run an analysis to see its AI review.")
         return
     _render_ai_review(report.ai_review)
+    _render_ai_fix(application, report)
+
+
+
+def _render_ai_fix(application: CodeReviewApplication, report: ReviewReport) -> None:
+    st.divider()
+    st.subheader("Gemini AI Auto-Fix")
+    st.caption(
+        "Generate a corrected version for the detected programming language. "
+        "Your original code and repository files will not be overwritten."
+    )
+
+    if report.language.value == "python":
+        language_label = "Python"
+    else:
+        language_label = report.language.value
+
+    st.caption(f"Detected language: {language_label}")
+
+    if st.button("Get AI Fix", type="primary", key="generate_ai_fix"):
+        findings = []
+        ai = report.ai_review
+        for field in (
+            "potential_bugs",
+            "code_quality_issues",
+            "improvements",
+            "security_notes",
+        ):
+            findings.extend(str(item) for item in getattr(ai, field, []))
+
+        with st.spinner("Gemini is preparing corrected code..."):
+            result = application.generate_fix(
+                report.source_code,
+                report.filename,
+                findings,
+            )
+        st.session_state["ai_fix_result"] = result
+
+    result = st.session_state.get("ai_fix_result")
+    if not isinstance(result, dict):
+        return
+
+    if not result.get("success"):
+        st.error(str(result.get("error", "Auto-Fix could not be generated.")))
+        return
+
+    st.success("Corrected code generated. Review it before applying.")
+    st.write(result.get("summary", ""))
+    changes = result.get("changes", [])
+    if changes:
+        st.markdown("**Changes suggested**")
+        for change in changes:
+            st.write(f"- {change}")
+
+    original = str(result.get("original_code", ""))
+    fixed = str(result.get("fixed_code", ""))
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Original code**")
+        st.code(original, language=None)
+    with right:
+        st.markdown("**Suggested fixed code**")
+        st.code(fixed, language=None)
+
+    st.warning(
+        "The generated code has not been compiled, executed, or independently "
+        "verified. Review it before using it."
+    )
+
+    if st.button("Apply Fixed Code to Editor", key="apply_ai_fix"):
+        st.session_state["source_code_input"] = fixed
+        st.session_state["submission_filename"] = str(
+            result.get("filename", report.filename)
+        )
+        st.session_state["navigation"] = "Code Analyzer"
+        st.session_state.pop("ai_fix_result", None)
+        st.rerun()
 
 
 def _render_execution_page() -> None:

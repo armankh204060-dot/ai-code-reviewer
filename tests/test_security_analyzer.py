@@ -1,5 +1,5 @@
-﻿from src.security_analyzer import SecurityAnalyzer
-from src.models import MetricStatus, Severity
+﻿from src.models import MetricStatus, Severity
+from src.security_analyzer import SecurityAnalyzer
 
 
 def codes(source, filename="sample.py"):

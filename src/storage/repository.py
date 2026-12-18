@@ -1,4 +1,4 @@
-"""Parameterized SQLite CRUD operations for review history."""
+﻿"""Parameterized SQLite CRUD operations for review history."""
 
 from __future__ import annotations
 
@@ -10,30 +10,30 @@ from uuid import uuid4
 
 from src.models import ReviewReport
 from src.storage.models import ReviewRecord
+from src.storage.team_schema import migrate_team_schema
 
 
 class SQLiteReviewRepository:
-    """Persist and retrieve complete review reports in a local SQLite database."""
+    """Persist and retrieve review reports with optional user isolation."""
 
     def __init__(self, db_path: str | Path = Path("data/reviews.db")) -> None:
         requested_path = str(db_path)
         self._use_uri = requested_path == ":memory:"
         self._memory_anchor: sqlite3.Connection | None = None
         self._closed = False
+
         if self._use_uri:
             self.db_path = f"file:review_history_{uuid4().hex}?mode=memory&cache=shared"
             self._memory_anchor = sqlite3.connect(
-                self.db_path,
-                timeout=5.0,
-                uri=True,
+                self.db_path, timeout=5.0, uri=True
             )
         else:
             self.db_path = requested_path
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+
         self.initialize()
 
     def initialize(self) -> None:
-        """Create the review-history table if it does not already exist."""
         with self._connection() as connection:
             connection.execute(
                 """
@@ -52,12 +52,24 @@ class SQLiteReviewRepository:
                 )
                 """
             )
+            migrate_team_schema(connection)
 
-    def create(self, report: ReviewReport) -> ReviewRecord:
-        """Insert a report and return its persisted identity and summary."""
+    @staticmethod
+    def _scope(
+        user_id: str | None, is_admin: bool
+    ) -> tuple[str, tuple[object, ...]]:
+        if is_admin or user_id is None:
+            return "", ()
+        return " AND user_id = ?", (user_id,)
+
+    def create(
+        self, report: ReviewReport, *, user_id: str | None = None,
+        team_id: str = "local-team"
+    ) -> ReviewRecord:
         review_id = report.submission_id.strip() if report.submission_id else ""
         if not review_id:
             review_id = uuid4().hex
+
         stored_report = report.model_copy(update={"submission_id": review_id})
         record = self._to_record(review_id, stored_report)
 
@@ -65,46 +77,56 @@ class SQLiteReviewRepository:
             connection.execute(
                 """
                 INSERT INTO reviews (
-                    id, created_at, filename, earned_points, evaluated_max_points,
-                    overall_max_points, is_partial, report_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    id, created_at, filename, earned_points,
+                    evaluated_max_points, overall_max_points,
+                    is_partial, report_json, user_id, team_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                self._values(record),
+                (*self._values(record), user_id or "local-owner", team_id),
             )
         return record
 
-    def get(self, review_id: str) -> ReviewRecord | None:
-        """Return one report by ID, or None when no matching record exists."""
+    def get(
+        self, review_id: str, *, user_id: str | None = None,
+        is_admin: bool = False
+    ) -> ReviewRecord | None:
+        clause, params = self._scope(user_id, is_admin)
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT * FROM reviews WHERE id = ?",
-                (review_id,),
+                f"SELECT * FROM reviews WHERE id = ?{clause}",
+                (review_id, *params),
             ).fetchone()
         return self._row_to_record(row) if row is not None else None
 
-    def list(self, *, limit: int = 100, offset: int = 0) -> list[ReviewRecord]:
-        """Return newest reports first with bounded, validated pagination."""
+    def list(
+        self, *, limit: int = 100, offset: int = 0,
+        user_id: str | None = None, is_admin: bool = False
+    ) -> list[ReviewRecord]:
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000.")
         if offset < 0:
             raise ValueError("offset must be non-negative.")
 
+        clause, params = self._scope(user_id, is_admin)
         with self._connection() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT * FROM reviews
+                WHERE 1=1 {clause}
                 ORDER BY created_at DESC, id DESC
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                (*params, limit, offset),
             ).fetchall()
         return [self._row_to_record(row) for row in rows]
 
-    def dashboard_metrics(self) -> dict[str, int | float]:
-        """Return aggregate dashboard values derived from persisted review reports."""
+    def dashboard_metrics(
+        self, *, user_id: str | None = None, is_admin: bool = False
+    ) -> dict[str, int | float]:
+        clause, params = self._scope(user_id, is_admin)
         with self._connection() as connection:
             row = connection.execute(
-                """
+                f"""
                 SELECT
                     COUNT(*) AS total_reviews,
                     COALESCE(AVG(
@@ -135,8 +157,11 @@ class SQLiteReviewRepository:
                         report_json, '$.ai_review.potential_bugs'
                     ))), 0) AS potential_bugs
                 FROM reviews
-                """
+                WHERE 1=1 {clause}
+                """,
+                params,
             ).fetchone()
+
         return {
             "total_reviews": int(row["total_reviews"]),
             "average_score": float(row["average_score"]),
@@ -144,36 +169,42 @@ class SQLiteReviewRepository:
             "potential_bugs": int(row["potential_bugs"]),
         }
 
-    def update(self, review_id: str, report: ReviewReport) -> ReviewRecord | None:
-        """Replace a stored report while retaining its ID; return None if absent."""
+    def update(
+        self, review_id: str, report: ReviewReport, *,
+        user_id: str | None = None, is_admin: bool = False
+    ) -> ReviewRecord | None:
         stored_report = report.model_copy(update={"submission_id": review_id})
         record = self._to_record(review_id, stored_report)
+        clause, params = self._scope(user_id, is_admin)
+
         with self._connection() as connection:
             cursor = connection.execute(
-                """
+                f"""
                 UPDATE reviews
                 SET created_at = ?, filename = ?, earned_points = ?,
                     evaluated_max_points = ?, overall_max_points = ?,
                     is_partial = ?, report_json = ?
-                WHERE id = ?
+                WHERE id = ? {clause}
                 """,
-                (*self._values(record)[1:], review_id),
+                (*self._values(record)[1:], review_id, *params),
             )
             if cursor.rowcount == 0:
                 return None
         return record
 
-    def delete(self, review_id: str) -> bool:
-        """Delete a report by ID and return whether a row was removed."""
+    def delete(
+        self, review_id: str, *, user_id: str | None = None,
+        is_admin: bool = False
+    ) -> bool:
+        clause, params = self._scope(user_id, is_admin)
         with self._connection() as connection:
             cursor = connection.execute(
-                "DELETE FROM reviews WHERE id = ?",
-                (review_id,),
+                f"DELETE FROM reviews WHERE id = ?{clause}",
+                (review_id, *params),
             )
         return cursor.rowcount > 0
 
     def close(self) -> None:
-        """Release the anchor connection used to keep an in-memory database alive."""
         if self._memory_anchor is not None:
             self._memory_anchor.close()
             self._memory_anchor = None
@@ -184,9 +215,7 @@ class SQLiteReviewRepository:
         if self._closed:
             raise RuntimeError("Review repository is closed.")
         connection = sqlite3.connect(
-            self.db_path,
-            timeout=5.0,
-            uri=self._use_uri,
+            self.db_path, timeout=5.0, uri=self._use_uri
         )
         connection.row_factory = sqlite3.Row
         try:
