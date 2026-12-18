@@ -5,6 +5,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 from google import genai
@@ -124,6 +128,37 @@ class _GeminiClient(Protocol):
     models: _GeminiModels
 
 
+@dataclass(frozen=True)
+class _SourceChunk:
+    source: str
+    start_line: int
+    end_line: int
+    overlap_lines: int
+    primary_start_line: int
+    primary_end_line: int
+
+
+def _retry_after_seconds(exc: errors.APIError) -> float | None:
+    """Read Retry-After as seconds or an HTTP date from the SDK response."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    raw = headers.get("Retry-After") if headers is not None else None
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+        return max(0.0, value)
+    except (TypeError, ValueError):
+        pass
+    try:
+        retry_at = parsedate_to_datetime(str(raw))
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        return max(0.0, (retry_at - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 class GeminiCodeReviewer:
     """Call Gemini for a schema-validated, non-executing advisory code review."""
 
@@ -182,18 +217,21 @@ class GeminiCodeReviewer:
 
             payloads: list[_ReviewPayload] = []
 
-            for index, (chunk, start_line, end_line) in enumerate(chunks, start=1):
+            for index, chunk in enumerate(chunks, start=1):
                 request_payload = {
                     "filename": submission.filename,
-                    "source_code": chunk,
+                    "source_code": chunk.source,
                 }
 
                 if len(chunks) > 1:
                     request_payload.update({
                         "chunk_number": index,
                         "total_chunks": len(chunks),
-                        "start_line": start_line,
-                        "end_line": end_line,
+                        "start_line": chunk.start_line,
+                        "end_line": chunk.end_line,
+                        "overlap_lines_from_previous_chunk": chunk.overlap_lines,
+                        "primary_review_start_line": chunk.primary_start_line,
+                        "primary_review_end_line": chunk.primary_end_line,
                         "review_note": (
                             "This is one part of a larger source file. "
                             "Review only this part. Do not assume that "
@@ -201,15 +239,8 @@ class GeminiCodeReviewer:
                         ),
                     })
 
-                response = self._client.models.generate_content(
-                    model=self.config.gemini_model,
+                response = self._generate_with_retry(
                     contents=json.dumps(request_payload, ensure_ascii=False),
-                    config=types.GenerateContentConfig(
-                        system_instruction=_SYSTEM_INSTRUCTION,
-                        response_mime_type="application/json",
-                        response_json_schema=_gemini_response_json_schema(),
-                        temperature=0.2,
-                    ),
                 )
 
                 response_text = response.text
@@ -238,7 +269,11 @@ class GeminiCodeReviewer:
                 payloads.append(payload)
 
         except errors.APIError as exc:
-            return self._api_failure(exc)
+            failure = self._api_failure(exc)
+            failure.error_message = (
+                f"{failure.error_message} The complete review could not be generated."
+            )
+            return failure
         except (TimeoutException, TimeoutError):
             return self._failure(
                 MetricStatus.UNAVAILABLE,
@@ -258,6 +293,39 @@ class GeminiCodeReviewer:
             )
 
         return self._merge_payloads(payloads, len(chunks))
+
+    def _generate_with_retry(self, *, contents: str) -> _GeminiResponse:
+        """Retry only transient provider failures with bounded exponential backoff."""
+        assert self._client is not None
+        config = types.GenerateContentConfig(
+            system_instruction=_SYSTEM_INSTRUCTION,
+            response_mime_type="application/json",
+            response_json_schema=_gemini_response_json_schema(),
+            temperature=0.2,
+        )
+        attempts = self.config.gemini_max_attempts
+        for attempt in range(attempts):
+            try:
+                return self._client.models.generate_content(
+                    model=self.config.gemini_model,
+                    contents=contents,
+                    config=config,
+                )
+            except errors.APIError as exc:
+                retryable = exc.code == 429 or (
+                    isinstance(exc.code, int) and exc.code >= 500
+                )
+                if not retryable or attempt + 1 >= attempts:
+                    raise
+                delay = _retry_after_seconds(exc)
+            except (TimeoutException, TimeoutError, OSError):
+                if attempt + 1 >= attempts:
+                    raise
+                delay = None
+            backoff = min(
+                5.0, self.config.gemini_retry_base_seconds * (2 ** attempt)
+            )
+            time.sleep(min(5.0, delay) if delay is not None else backoff)
 
 
     def generate_fix(
@@ -496,52 +564,74 @@ class GeminiCodeReviewer:
 def _split_source(
     source: str,
     max_bytes: int,
-) -> list[tuple[str, int, int]]:
-    """Split source into UTF-8-safe chunks without exceeding the byte limit."""
+) -> list[_SourceChunk]:
+    """Split at line boundaries, retaining a bounded one-line context overlap."""
     if max_bytes < 1:
         raise ValueError("Chunk size must be positive.")
 
-    chunks: list[tuple[str, int, int]] = []
-    current: list[str] = []
-    current_bytes = 0
-    current_start_line = 1
-    current_end_line = 1
-    line_number = 1
-
-    for character in source:
-        character_bytes = len(character.encode("utf-8"))
-
-        if current and current_bytes + character_bytes > max_bytes:
-            chunks.append(
-                (
-                    "".join(current),
-                    current_start_line,
-                    current_end_line,
-                )
-            )
-            current = []
-            current_bytes = 0
-            current_start_line = line_number
-
-        if not current:
-            current_start_line = line_number
-
-        current.append(character)
-        current_bytes += character_bytes
-        current_end_line = line_number
-
-        if character == "\n":
-            line_number += 1
-
-    if current:
-        chunks.append(
-            (
-                "".join(current),
-                current_start_line,
-                current_end_line,
-            )
-        )
-
+    lines = source.splitlines(keepends=True)
+    if not lines:
+        return []
+    chunks: list[_SourceChunk] = []
+    cursor = 0
+    previous_line: tuple[str, int] | None = None
+    while cursor < len(lines):
+        current: list[str] = []
+        byte_count = 0
+        overlap_lines = 0
+        if (
+            previous_line
+            and cursor < len(lines)
+            and len(previous_line[0].encode("utf-8")) <= max_bytes // 4
+            and len(previous_line[0].encode("utf-8"))
+            + len(lines[cursor].encode("utf-8")) <= max_bytes
+        ):
+            current.append(previous_line[0])
+            byte_count += len(previous_line[0].encode("utf-8"))
+            overlap_lines = 1
+        chunk_start_line = previous_line[1] if overlap_lines else cursor + 1
+        primary_start_line = cursor + 1
+        while cursor < len(lines):
+            line = lines[cursor]
+            encoded = line.encode("utf-8")
+            if current and byte_count + len(encoded) > max_bytes:
+                break
+            if len(encoded) > max_bytes:
+                # Flush preceding lines, then split the oversized line by code point.
+                if current:
+                    chunks.append(_SourceChunk(
+                        "".join(current), chunk_start_line, cursor,
+                        overlap_lines, primary_start_line, cursor,
+                    ))
+                fragments: list[str] = []
+                part: list[str] = []
+                part_bytes = 0
+                for character in line:
+                    size = len(character.encode("utf-8"))
+                    if part and part_bytes + size > max_bytes:
+                        fragments.append("".join(part))
+                        part = []
+                        part_bytes = 0
+                    part.append(character)
+                    part_bytes += size
+                if part:
+                    fragments.append("".join(part))
+                for fragment in fragments:
+                    chunks.append(_SourceChunk(
+                        fragment, cursor + 1, cursor + 1, 0, cursor + 1, cursor + 1
+                    ))
+                cursor += 1
+                current = []
+                break
+            current.append(line)
+            byte_count += len(encoded)
+            cursor += 1
+        if current:
+            chunks.append(_SourceChunk(
+                "".join(current), chunk_start_line, cursor, overlap_lines,
+                primary_start_line, cursor,
+            ))
+        previous_line = (lines[cursor - 1], cursor) if cursor > primary_start_line - 1 else None
     return chunks
 
 

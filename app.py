@@ -1,4 +1,4 @@
-"""Premium Streamlit dashboard for the AI Code Reviewer."""
+﻿"""Premium Streamlit dashboard for the AI Code Reviewer."""
 
 from __future__ import annotations
 
@@ -16,7 +16,11 @@ from streamlit.runtime.uploaded_file_manager import UploadedFile
 from src.accounts import AccountService
 from src.application import CodeReviewApplication
 from src.config import AppConfig, load_config
-from src.github_repo import GitHubRepositoryError, download_repository_sources
+from src.github_repo import (
+    GitHubRepositoryError,
+    download_pull_request_sources,
+    download_repository_sources,
+)
 from src.models import AIReviewResult, CodeIssue, Language, MetricStatus, ReviewReport
 from src.reporting import generate_pdf_report
 from src.repository_analyzer import analyze_repository
@@ -1721,6 +1725,137 @@ def _render_github_repository_review(
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"Repository analysis could not complete ({type(exc).__name__}).")
+
+
+        st.divider()
+        st.markdown("**Pull Request Review**")
+        st.caption(
+            "PR ke changed source files ka complete review. "
+            "Code execute nahi hota; Docker sandbox disabled rahega."
+        )
+        pr_number = st.number_input(
+            "Pull request number",
+            min_value=1,
+            value=1,
+            step=1,
+            key="github_pr_number",
+        )
+        use_gemini_pr_review = st.checkbox(
+            "Enable Gemini AI review for this PR",
+            value=False,
+            disabled=not config.has_gemini_api_key,
+            help="Optional AI review. Static analysis runs without Gemini.",
+            key="github_pr_gemini_review",
+        )
+
+        if st.button("Review Pull Request", type="secondary", key="github_pr_review"):
+            if not repo_url.strip():
+                st.warning("Pehle GitHub repository URL enter karo.")
+            else:
+                try:
+                    with st.spinner("Pull request source files download ho rahi hain..."):
+                        pr_files, pr_stats = download_pull_request_sources(
+                            repo_url, int(pr_number), token, config
+                        )
+
+                    if pr_stats.get("partial"):
+                        raise GitHubRepositoryError(
+                            "PR review stopped because GitHub did not provide "
+                            "all changed source files. No partial review was started."
+                        )
+
+                    oversized_pr_files = [
+                        repository_path
+                        for repository_path, source in pr_files
+                        if len(source.encode('utf-8')) > config.max_code_bytes
+                    ]
+                    if oversized_pr_files:
+                        raise GitHubRepositoryError(
+                            "PR review stopped because files exceed the review size limit: "
+                            + ", ".join(oversized_pr_files[:10])
+                        )
+
+                    st.subheader("Pull Request Analysis")
+                    st.caption(f"PR head commit: {pr_stats['head_sha']}")
+                    st.info(
+                        f"Downloaded: {pr_stats['included']} files ? "
+                        f"Source: {pr_stats['bytes']:,} bytes"
+                    )
+
+                    omitted = list(pr_stats.get("omitted", []))
+                    if omitted:
+                        st.warning(f"{len(omitted)} file(s) downloader ne skip ki.")
+                        with st.expander("View skipped PR files"):
+                            for reason in omitted:
+                                st.write(f"- {reason}")
+
+                    completed = 0
+                    failed = 0
+                    oversized = 0
+                    progress = st.progress(0.0)
+
+                    for index, (repository_path, source) in enumerate(
+                        pr_files, start=1
+                    ):
+                        source_size = len(source.encode("utf-8"))
+                        if source_size > config.max_code_bytes:
+                            oversized += 1
+                            st.warning(
+                                f"{repository_path}: skipped; file is "
+                                f"{source_size:,} bytes, limit is "
+                                f"{config.max_code_bytes:,} bytes."
+                            )
+                            progress.progress(index / len(pr_files))
+                            continue
+
+                        try:
+                            outcome = application.review(
+                                source,
+                                filename=Path(repository_path).name,
+                                run_in_sandbox=False,
+                                run_ai_review=use_gemini_pr_review,
+                            )
+                            report = outcome.report
+                            score = report.score
+                            earned = getattr(score, "earned_points", 0.0)
+                            maximum = getattr(score, "evaluated_max_points", 0.0)
+
+                            st.markdown(
+                                f"**{repository_path}** ? "
+                                f"{report.language.value.title()}"
+                            )
+                            st.caption(
+                                f"Quality score: {earned:.1f}/{maximum:.1f} ? "
+                                f"Gemini: "
+                                f"{'enabled' if use_gemini_pr_review else 'disabled'} ? "
+                                f"History: "
+                                f"{'saved' if outcome.saved_record else 'not saved'}"
+                            )
+                            with st.expander(f"View PR analysis: {repository_path}"):
+                                _render_report(report)
+                            completed += 1
+                        except Exception as exc:
+                            failed += 1
+                            st.warning(
+                                f"{repository_path}: analysis failed "
+                                f"({type(exc).__name__})."
+                            )
+
+                        progress.progress(index / len(pr_files))
+
+                    st.success(
+                        f"PR review finished: {completed} analyzed, "
+                        f"{failed} failed, {oversized} exceeded the review size limit. "
+                        "No PR code was executed."
+                    )
+
+                except GitHubRepositoryError as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(
+                        f"Pull request review could not complete "
+                        f"({type(exc).__name__})."
+                    )
 
 
 def _apply_upload(upload: UploadedFile | None, config: AppConfig) -> None:

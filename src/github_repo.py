@@ -23,6 +23,7 @@ _SKIP_PARTS = {
     "build", "target", "vendor", ".next", ".idea", ".vscode",
 }
 
+_MAX_PULL_REQUEST_FILE_PAGES = 30
 
 class GitHubRepositoryError(ValueError):
     """Safe user-facing repository retrieval error."""
@@ -115,6 +116,16 @@ def _json_request(url: str, token: str | None, max_bytes: int) -> dict:
     return result
 
 
+def _json_array_request(url: str, token: str | None, max_bytes: int) -> list:
+    try:
+        result = json.loads(_request(url, token, max_bytes).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise GitHubRepositoryError("GitHub ka response valid JSON nahi hai.") from exc
+    if not isinstance(result, list):
+        raise GitHubRepositoryError("GitHub PR files response was invalid.")
+    return result
+
+
 def _get_tree_entries(
     api_base: str, branch: str, token: str | None, max_bytes: int
 ) -> list[dict]:
@@ -195,6 +206,8 @@ def download_repository_sources(
 
     files: list[tuple[str, str]] = []
     skipped = 0
+    omitted: list[dict[str, str]] = []
+    failed: list[dict[str, str]] = []
     total = 0
     used_names: set[str] = set()
 
@@ -202,6 +215,7 @@ def download_repository_sources(
         path_text = entry.get("path")
         if entry.get("type") != "blob" or not isinstance(path_text, str):
             skipped += 1
+            omitted.append({"path": str(path_text or "<unknown>"), "reason": "not a file blob"})
             continue
 
         path = PurePosixPath(path_text)
@@ -215,6 +229,7 @@ def download_repository_sources(
             or path.suffix.lower() not in _ALLOWED_EXTENSIONS
         ):
             skipped += 1
+            omitted.append({"path": path_text, "reason": "unsupported path or file type"})
             continue
 
         size = entry.get("size")
@@ -226,6 +241,7 @@ def download_repository_sources(
             or not isinstance(sha, str)
         ):
             skipped += 1
+            omitted.append({"path": path_text, "reason": "invalid size or exceeds per-file limit"})
             continue
 
         if (
@@ -233,14 +249,20 @@ def download_repository_sources(
             or total + size > config.github_max_total_source_bytes
         ):
             skipped += 1
+            omitted.append({"path": path_text, "reason": "repository file or byte limit reached"})
             continue
 
         blob_url = f"{api_base}/git/blobs/{urllib.parse.quote(sha, safe='')}"
-        blob = _json_request(
-            blob_url, token, config.github_max_file_bytes * 2 + 8192
-        )
+        try:
+            blob = _json_request(
+                blob_url, token, config.github_max_file_bytes * 2 + 8192
+            )
+        except GitHubRepositoryError as exc:
+            failed.append({"path": path_text, "reason": str(exc)})
+            continue
         if blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str):
             skipped += 1
+            omitted.append({"path": path_text, "reason": "unsupported GitHub blob encoding"})
             continue
 
         try:
@@ -248,10 +270,12 @@ def download_repository_sources(
             source = raw.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             skipped += 1
+            omitted.append({"path": path_text, "reason": "invalid base64 or non-UTF-8 source"})
             continue
 
         if not raw or len(raw) > config.github_max_file_bytes or "\x00" in source:
             skipped += 1
+            omitted.append({"path": path_text, "reason": "empty, oversized, or binary source"})
             continue
 
         safe_name = re.sub(
@@ -259,6 +283,7 @@ def download_repository_sources(
         )[:100]
         if not safe_name or safe_name.startswith(".") or safe_name in used_names:
             skipped += 1
+            omitted.append({"path": path_text, "reason": "unsafe or duplicate display path"})
             continue
 
         display_name = path_text if preserve_paths else safe_name
@@ -272,7 +297,216 @@ def download_repository_sources(
     return files, {
         "included": len(files),
         "skipped": skipped,
+        "omitted": omitted,
+        "failed": failed,
+        "partial": bool(skipped or omitted or failed),
         "bytes": total,
     }
 
 
+def download_pull_request_changes(
+    url: str, number: int, token: str | None = None,
+    config: AppConfig | None = None,
+) -> tuple[list[tuple[str, str]], dict[str, object]]:
+    """Fetch paginated, read-only PR file patches; report unavailable patches explicitly."""
+    config = config or load_config()
+    owner, repo = parse_github_url(url)
+    if number < 1:
+        raise GitHubRepositoryError("Pull request number must be positive.")
+    base = f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}/files"
+    files: list[tuple[str, str]] = []
+    omitted: list[dict[str, str]] = []
+    page = 1
+    total_bytes = 0
+    while True:
+        entries = _json_array_request(
+            f"{base}?per_page=100&page={page}", token,
+            config.github_max_archive_bytes,
+        )
+        if page > _MAX_PULL_REQUEST_FILE_PAGES:
+            if entries:
+                raise GitHubRepositoryError(
+                    "Pull request patch pagination limit reached."
+                )
+            break
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("filename"), str):
+                omitted.append({"path": "<unknown>", "reason": "invalid PR file entry"})
+                continue
+            path = entry["filename"]
+            patch = entry.get("patch")
+            if not isinstance(patch, str):
+                omitted.append(
+                    {"path": path, "reason": "GitHub omitted patch (binary or oversized diff)"}
+                )
+                continue
+            size = len(patch.encode("utf-8"))
+            if size > config.github_max_file_bytes:
+                omitted.append({"path": path, "reason": "PR patch exceeds per-file limit"})
+                continue
+            if (
+                len(files) >= config.github_max_files
+                or total_bytes + size > config.github_max_total_source_bytes
+            ):
+                omitted.append({"path": path, "reason": "PR file or byte limit reached"})
+                continue
+            files.append((path, patch))
+            total_bytes += size
+        if len(entries) < 100:
+            break
+        page += 1
+    if not files and omitted:
+        raise GitHubRepositoryError("No reviewable PR patches were available.")
+    return files, {"included": len(files), "omitted": omitted, "partial": bool(omitted)}
+
+
+
+def download_pull_request_sources(
+    url: str,
+    number: int,
+    token: str | None = None,
+    config: AppConfig | None = None,
+) -> tuple[list[tuple[str, str]], dict[str, object]]:
+    """Download complete source files from a pull request's exact head commit."""
+    config = config or load_config()
+
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        raise GitHubRepositoryError("Pull request number must be a positive integer.")
+
+    owner, repo = parse_github_url(url)
+    base = f"https://api.github.com/repos/{owner}/{repo}"
+
+    metadata = _json_request(
+        f"{base}/pulls/{number}",
+        token,
+        config.github_max_archive_bytes,
+    )
+    head = metadata.get("head")
+    head_sha = head.get("sha") if isinstance(head, dict) else None
+    if not isinstance(head_sha, str) or not head_sha.strip():
+        raise GitHubRepositoryError("Could not identify the pull request head commit.")
+
+    files: list[tuple[str, str]] = []
+    omitted: list[str] = []
+    incomplete: list[str] = []
+    total_bytes = 0
+    candidate_count = 0
+    page = 1
+
+    while True:
+        entries = _json_array_request(
+            f"{base}/pulls/{number}/files?per_page=100&page={page}",
+            token,
+            config.github_max_archive_bytes,
+        )
+
+        # Page MAX+1 is a probe only: accept an empty page, reject extra files.
+        if page > _MAX_PULL_REQUEST_FILE_PAGES:
+            if entries:
+                raise GitHubRepositoryError(
+                    "Pull request is too large to review safely: "
+                    "the file pagination limit was reached."
+                )
+            break
+
+        for entry in entries:
+            if not isinstance(entry, dict):
+                omitted.append("Invalid PR file entry")
+                incomplete.append("Unknown source file entry")
+                continue
+
+            filename = entry.get("filename")
+            status = entry.get("status")
+            blob_sha = entry.get("sha")
+
+            if not isinstance(filename, str) or not filename:
+                omitted.append("File with missing or invalid path")
+                incomplete.append("Unknown source file path")
+                continue
+
+            if status == "removed":
+                omitted.append(f"{filename}: deleted in pull request")
+                continue
+
+            path = PurePosixPath(filename)
+
+            # Non-source files and ignored directories are not missing source code.
+            if (
+                path.suffix.lower() not in _ALLOWED_EXTENSIONS
+                or any(part.lower() in _SKIP_PARTS for part in path.parts)
+            ):
+                omitted.append(f"{filename}: unsupported file type or ignored directory")
+                continue
+
+            # Unsafe paths with a supported source extension must fail closed.
+            if (
+                path.is_absolute()
+                or "\\" in filename
+                or ".." in path.parts
+                or not path.parts
+            ):
+                omitted.append(f"{filename}: unsafe source path")
+                incomplete.append(filename)
+                continue
+
+            candidate_count += 1
+            if candidate_count > config.github_max_files:
+                raise GitHubRepositoryError(
+                    "Pull request exceeds the configured file limit. "
+                    "No partial review was started."
+                )
+
+            if not isinstance(blob_sha, str) or not blob_sha.strip():
+                omitted.append(f"{filename}: missing blob identifier")
+                incomplete.append(filename)
+                continue
+
+            try:
+                blob = _json_request(
+                    f"{base}/git/blobs/{blob_sha}",
+                    token,
+                    config.github_max_archive_bytes,
+                )
+                encoded = blob.get("content")
+                if blob.get("encoding") != "base64" or not isinstance(encoded, str):
+                    raise ValueError("Unsupported Git blob encoding")
+
+                raw = base64.b64decode("".join(encoded.split()), validate=True)
+                if len(raw) > config.github_max_file_bytes:
+                    raise GitHubRepositoryError(
+                        f"Pull request contains an oversized file: {filename}. "
+                        "No partial review was started."
+                    )
+                if total_bytes + len(raw) > config.github_max_total_source_bytes:
+                    raise GitHubRepositoryError(
+                        "Pull request exceeds the configured total source size limit. "
+                        "No partial review was started."
+                    )
+
+                source = raw.decode("utf-8")
+            except GitHubRepositoryError:
+                raise
+            except (ValueError, UnicodeDecodeError):
+                omitted.append(f"{filename}: invalid or non-UTF-8 source")
+                incomplete.append(filename)
+                continue
+
+            files.append((filename, source))
+            total_bytes += len(raw)
+
+        if len(entries) < 100:
+            break
+        page += 1
+
+    if not files:
+        raise GitHubRepositoryError(
+            "No supported, readable source files were available in this pull request."
+        )
+
+    return files, {
+        "head_sha": head_sha,
+        "included": len(files),
+        "omitted": omitted,
+        "partial": bool(incomplete),
+        "bytes": total_bytes,
+    }

@@ -58,6 +58,8 @@ class AppConfig(BaseModel):
     gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     gemini_timeout_seconds: int = Field(default=30, ge=1, le=300)
     gemini_chunk_bytes: int = Field(default=32_768, ge=1_024, le=65_536)
+    gemini_max_attempts: int = Field(default=3, ge=1, le=5)
+    gemini_retry_base_seconds: float = Field(default=0.25, ge=0.0, le=5.0)
     app_db_path: Path = Field(default=Path("data/reviews.db"))
 
     # Fail-closed default: Docker execution stays disabled unless explicitly enabled.
@@ -155,6 +157,13 @@ def load_config(env_file: Path | str | None = None, *, override: bool = False) -
         ),
         gemini_chunk_bytes=_parse_int(
             os.getenv("GEMINI_CHUNK_BYTES"), 32_768, "GEMINI_CHUNK_BYTES"
+        ),
+        gemini_max_attempts=_parse_int(
+            os.getenv("GEMINI_MAX_ATTEMPTS"), 3, "GEMINI_MAX_ATTEMPTS"
+        ),
+        gemini_retry_base_seconds=_parse_float(
+            os.getenv("GEMINI_RETRY_BASE_SECONDS"), 0.25,
+            "GEMINI_RETRY_BASE_SECONDS"
         ),
         app_db_path=Path(raw_db_path),
         docker_enabled=_parse_bool(os.getenv("DOCKER_ENABLED"), False, "DOCKER_ENABLED"),

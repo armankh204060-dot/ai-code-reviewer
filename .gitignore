@@ -64,3 +64,6 @@ _patch_*.py
 _fix_*.py
 phase3_autofix_install.py
 improvements_app.py
+
+# Pytest temporary files
+.pytest-tmp/

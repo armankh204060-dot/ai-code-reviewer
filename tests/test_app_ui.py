@@ -255,7 +255,10 @@ def test_enabled_sandbox_checkbox_requests_execution_and_reports_failure(
     monkeypatch.setattr("src.application.DockerSandboxRunner", _UnavailableSandbox)
     app = _open_page(_app_test().run())
 
-    sandbox_checkbox = app.checkbox[0]
+    sandbox_checkbox = next(
+        item for item in app.checkbox
+        if item.label == "Run in the Docker sandbox"
+    )
     assert sandbox_checkbox.label == "Run in the Docker sandbox"
     assert sandbox_checkbox.value is False
     assert sandbox_checkbox.disabled is False
@@ -305,7 +308,10 @@ def test_sandbox_timeout_cleanup_diagnostics_are_displayed(
 
     monkeypatch.setattr("src.application.DockerSandboxRunner", _TimedOutSandbox)
     app = _open_page(_app_test().run())
-    app.checkbox[0].set_value(True)
+    next(
+        item for item in app.checkbox
+        if item.label == "Run in the Docker sandbox"
+    ).set_value(True)
     app.text_area(key="source_code_input").set_value("print('timeout')\n")
     app.button(key="analyze_button").click().run()
 
