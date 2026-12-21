@@ -159,6 +159,87 @@ def _retry_after_seconds(exc: errors.APIError) -> float | None:
         return None
 
 
+
+# _AICR_ROTATING_CLIENT
+class _RotatingModels:
+    """Fail over to another configured Gemini key on transient API limits."""
+
+    def __init__(self, config):
+        import os
+
+        self.config = config
+        raw = os.getenv("GEMINI_API_KEYS", "")
+        keys = [
+            item.strip()
+            for item in raw.replace(";", ",").split(",")
+            if item.strip()
+        ]
+
+        configured = getattr(config, "gemini_api_key", None)
+        if configured:
+            keys.append(configured.strip())
+
+        self.keys = list(dict.fromkeys(key for key in keys if key))
+
+    def generate_content(self, **kwargs):
+        if not self.keys:
+            raise RuntimeError("No Gemini API key is configured.")
+
+        last_error = None
+
+        for key in self.keys:
+            try:
+                client = genai.Client(
+                    api_key=key,
+                    http_options=types.HttpOptions(
+                        timeout=self.config.gemini_timeout_seconds * 1_000,
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                    ),
+                )
+                return client.models.generate_content(**kwargs)
+
+            except Exception as exc:
+                last_error = exc
+                code = getattr(exc, "code", None)
+
+                message = str(exc).lower()
+                rate_limited = (
+                    code == 429
+                    or code == 503
+                    or (isinstance(code, int) and code >= 500)
+                    or "resource_exhausted" in message
+                    or "rate limit" in message
+                    or "too many requests" in message
+                )
+
+                # Do not hide authentication, validation, or other errors.
+                if not rate_limited:
+                    raise
+
+                from src.observability import get_logger
+                get_logger("aicr.gemini").warning(
+                    "Gemini rate limit encountered; trying another configured key. "
+                    "Provider code: %s",
+                    code,
+                )
+
+        if last_error is not None:
+            raise last_error
+
+        raise RuntimeError("Gemini request could not be completed.")
+
+
+class _RotatingClient:
+    """Drop-in client adapter used by both review and Auto-Fix."""
+
+    def __init__(self, config):
+        self.models = _RotatingModels(config)
+
+    @property
+    def has_keys(self):
+        return bool(self.models.keys)
+
+
 class GeminiCodeReviewer:
     """Call Gemini for a schema-validated, non-executing advisory code review."""
 
@@ -169,7 +250,28 @@ class GeminiCodeReviewer:
         client: _GeminiClient | None = None,
     ) -> None:
         self.config = config
-        self._client = client
+        self._client = client if client is not None else _RotatingClient(config)
+        self.user_id = "anonymous"
+
+
+    # _AICR_DAILY_QUOTA
+    def _reserve_gemini_quota(self) -> str | None:
+        """Reserve one daily quota unit for a logical Gemini operation."""
+        try:
+            from src.gemini_quota import GeminiQuotaManager, QuotaExceeded
+
+            manager = GeminiQuotaManager()
+            manager.reserve(str(getattr(self, "user_id", "anonymous")))
+            return None
+        except QuotaExceeded as exc:
+            from src.observability import get_logger
+            get_logger("aicr.quota").warning(
+                "Gemini daily quota limit reached."
+            )
+            return str(exc)
+        except Exception:
+            # Fail closed if quota storage is unavailable.
+            return "Gemini quota service is temporarily unavailable. Try again later."
 
     def review(
         self,
@@ -190,11 +292,17 @@ class GeminiCodeReviewer:
                 "The submission failed input validation; no AI request was made.",
             )
 
-        if not self.config.has_gemini_api_key:
+        if not self.config.has_gemini_api_key and not getattr(
+            self._client, "has_keys", False
+        ):
             return self._failure(
                 MetricStatus.DISABLED,
                 "GEMINI_API_KEY is not configured; AI review was not generated.",
             )
+
+        quota_error = self._reserve_gemini_quota()
+        if quota_error:
+            return self._failure(MetricStatus.DISABLED, quota_error)
 
         chunk_size = self.config.gemini_chunk_bytes
         chunks = _split_source(submission.source_code, chunk_size)
@@ -345,8 +453,14 @@ class GeminiCodeReviewer:
         except InputValidationError:
             return {"success": False, "error": "Source code or filename failed validation."}
 
-        if not self.config.has_gemini_api_key:
+        if not self.config.has_gemini_api_key and not getattr(
+            self._client, "has_keys", False
+        ):
             return {"success": False, "error": "GEMINI_API_KEY is not configured."}
+
+        quota_error = self._reserve_gemini_quota()
+        if quota_error:
+            return {"success": False, "error": quota_error}
 
         try:
             if self._client is None:

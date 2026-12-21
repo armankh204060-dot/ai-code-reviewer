@@ -1,4 +1,4 @@
-﻿"""Parameterized SQLite CRUD operations for review history."""
+"""Parameterized SQLite CRUD operations for review history."""
 
 from __future__ import annotations
 
@@ -35,6 +35,8 @@ class SQLiteReviewRepository:
 
     def initialize(self) -> None:
         with self._connection() as connection:
+            if not self._use_uri:
+                connection.execute('PRAGMA journal_mode = WAL')
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS reviews (
@@ -218,6 +220,8 @@ class SQLiteReviewRepository:
             self.db_path, timeout=5.0, uri=self._use_uri
         )
         connection.row_factory = sqlite3.Row
+        connection.execute('PRAGMA foreign_keys = ON')
+        connection.execute('PRAGMA busy_timeout = 10000')
         try:
             with connection:
                 yield connection

@@ -1,4 +1,4 @@
-﻿"""Premium Streamlit dashboard for the AI Code Reviewer."""
+"""Premium Streamlit dashboard for the AI Code Reviewer."""
 
 from __future__ import annotations
 
@@ -511,18 +511,165 @@ def _render_admin_dashboard(
     st.subheader("Administrator Dashboard")
     st.caption("Workspace-wide account and review overview.")
 
-    metrics = accounts.admin_metrics()
+    actor_id = str(st.session_state["aicr_account_id"])
+    metrics = accounts.admin_metrics(actor_id)
     first, second, third = st.columns(3)
     first.metric("Total active users", metrics["total_users"])
     second.metric("Total reviews", metrics["total_reviews"])
     third.metric("Total successful logins", metrics["total_logins"])
 
     st.markdown("#### Registered users")
-    users = accounts.list_users()
+    users = accounts.list_users(actor_id)
     if users:
         st.dataframe(users, hide_index=True, width="stretch")
     else:
         st.info("No registered users yet.")
+
+
+    # AICR_ADMIN_GEMINI_QUOTA_DASHBOARD
+    st.markdown("#### Gemini AI usage and quota")
+    try:
+        from src.gemini_quota import GeminiQuotaManager
+
+        quota_manager = GeminiQuotaManager()
+        quota_snapshot = quota_manager.usage(actor_id)
+
+        global_requests = int(quota_snapshot["global_requests"])
+        global_limit = int(quota_snapshot["global_limit"])
+        global_remaining = max(0, global_limit - global_requests)
+        global_ratio = (
+            min(1.0, global_requests / global_limit)
+            if global_limit > 0 else 0.0
+        )
+
+        user_requests = int(quota_snapshot["user_requests"])
+
+        quota_col1, quota_col2, quota_col3, quota_col4 = st.columns(4)
+        quota_col1.metric("Global AI requests today", global_requests)
+        quota_col2.metric("Global daily limit", global_limit)
+        quota_col3.metric("Global quota remaining", global_remaining)
+        quota_col4.metric("Your AI requests today", user_requests)
+
+        st.progress(global_ratio)
+        st.caption(
+            f"Workspace daily usage: {global_requests:,} / "
+            f"{global_limit:,} requests ({global_ratio:.1%})."
+        )
+
+        if global_limit > 0 and global_ratio >= 0.8:
+            st.warning(
+                "The workspace has used at least 80% of its daily "
+                "application-managed Gemini request allowance."
+            )
+
+        st.markdown("##### Per-user Gemini usage")
+        bulk_usage = quota_manager.usage_for_users([str(account["id"]) for account in users])
+        usage_rows = []
+        for account in users:
+            account_id = str(account["id"])
+            account_usage = bulk_usage.get(account_id, {"user_requests": 0})
+            requests_used = int(account_usage["user_requests"])
+            account_limit = int(account_usage["user_limit"])
+            remaining = max(0, account_limit - requests_used)
+            usage_rows.append({
+                "Name": str(account.get("name", "")),
+                "Username": str(account.get("username", "")),
+                "Role": str(account.get("role", "")),
+                "Account status": (
+                    "Active" if account.get("is_active") else "Inactive"
+                ),
+                "Requests today": requests_used,
+                "Daily limit": account_limit,
+                "Remaining": remaining,
+                "Usage": (
+                    f"{requests_used / account_limit:.0%}"
+                    if account_limit > 0 else "Not configured"
+                ),
+            })
+
+        if usage_rows:
+            st.dataframe(
+                usage_rows,
+                hide_index=True,
+                width="stretch",
+            )
+        else:
+            st.info("No registered users are available for usage reporting.")
+
+        st.caption(
+            "These figures represent application-managed daily request "
+            "limits. They do not show Google's separate provider quota."
+        )
+
+    except Exception:
+        st.error(
+            "Gemini usage information is temporarily unavailable. "
+            "Account management remains available."
+        )
+
+    st.markdown("#### Account management")
+    if users:
+        user_ids = [str(user["id"]) for user in users]
+        user_by_id = {str(user["id"]): user for user in users}
+
+        selected_id = st.selectbox(
+            "Select account",
+            user_ids,
+            format_func=lambda uid: (
+                f"{user_by_id[uid]['name']} "
+                f"(@{user_by_id[uid]['username']}) — "
+                f"{user_by_id[uid]['role']} — "
+                f"{'Active' if user_by_id[uid]['is_active'] else 'Inactive'}"
+            ),
+            key="aicr_admin_selected_user",
+        )
+        selected_user = user_by_id[selected_id]
+        actor_id = str(st.session_state["aicr_account_id"])
+
+        role_col, status_col = st.columns(2)
+        with role_col:
+            new_role = st.selectbox(
+                "Workspace role",
+                ["member", "admin"],
+                index=0 if selected_user["role"] == "member" else 1,
+                key="aicr_admin_selected_role",
+            )
+            if st.button(
+                "Update role",
+                key="aicr_admin_update_role",
+                width="stretch",
+            ):
+                try:
+                    accounts.update_user_role(actor_id, selected_id, new_role)
+                except (ValueError, PermissionError, OSError, sqlite3.Error):
+                    st.error("Could not update this account's role.")
+                else:
+                    st.success("Account role updated.")
+                    st.rerun()
+
+        with status_col:
+            currently_active = bool(selected_user["is_active"])
+            action_label = "Deactivate account" if currently_active else "Activate account"
+            if st.button(
+                action_label,
+                key="aicr_admin_update_status",
+                width="stretch",
+                type="secondary",
+            ):
+                try:
+                    accounts.update_user_status(
+                        actor_id, selected_id, not currently_active
+                    )
+                except (ValueError, PermissionError, OSError, sqlite3.Error):
+                    st.error(
+                        "Could not change account status. "
+                        "The last active administrator cannot be deactivated."
+                    )
+                else:
+                    st.success("Account status updated.")
+                    st.rerun()
+    else:
+        st.info("No accounts are available to manage.")
 
     st.markdown("#### All workspace reviews")
     all_reviews = application.history(limit=1000)
@@ -537,7 +684,7 @@ def _render_admin_dashboard(
 def main() -> None:
     st.set_page_config(
         page_title="AI Code Reviewer",
-        page_icon="Ã°Å¸â€Å½",
+        page_icon="??",
         layout="wide",
         initial_sidebar_state="expanded",
     )
@@ -551,27 +698,27 @@ def main() -> None:
             html, body, [data-testid="stAppViewContainer"] {
                 font-size: 17px !important;
             }
-    
+
             .stMarkdown, .stMarkdown p, .stMarkdown li,
             .stText, label, [data-testid="stCaptionContainer"] {
                 font-size: 17px !important;
             }
-    
+
             input, textarea, [data-baseweb="input"],
             [data-baseweb="textarea"], button,
             [data-testid="stTextInput"] input,
             [data-testid="stTextArea"] textarea {
                 font-size: 16px !important;
             }
-    
+
             .stButton button, [data-testid="stFormSubmitButton"] button {
                 font-size: 16px !important;
             }
-    
+
             h1 { font-size: 2.1rem !important; }
             h2 { font-size: 1.7rem !important; }
             h3 { font-size: 1.4rem !important; }
-    
+
             /* Keep brown alert background and make ALL alert text white */
             [data-testid="stAlert"] {
                 background-color: #654331 !important;
@@ -607,9 +754,28 @@ def main() -> None:
             if not _render_authentication(accounts):
                 return
 
-            account_id = st.session_state["aicr_account_id"]
-            account_email = st.session_state["aicr_account_email"]
-            account_role = st.session_state["aicr_account_role"]
+            account_id = str(st.session_state["aicr_account_id"])
+            current_account = accounts.get_account(account_id)
+
+            if current_account is None:
+                for key in (
+                    "aicr_account_id",
+                    "aicr_account_email",
+                    "aicr_account_role",
+                    "aicr_account_name",
+                    "aicr_account_username",
+                ):
+                    st.session_state.pop(key, None)
+                st.warning("Your account is inactive or no longer available. Please sign in again.")
+                st.rerun()
+
+            # Do not trust role or profile values cached in the browser session.
+            account_email = current_account.email
+            account_role = current_account.role
+            st.session_state["aicr_account_email"] = current_account.email
+            st.session_state["aicr_account_role"] = current_account.role
+            st.session_state["aicr_account_name"] = current_account.name
+            st.session_state["aicr_account_username"] = current_account.username
 
             application = CodeReviewApplication(
                 config,
@@ -1423,7 +1589,7 @@ def _render_dashboard(application: CodeReviewApplication) -> None:
     )
 def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Static analysis Ã‚Â· optional sandbox Ã‚Â· advisory AI</div>',
+        '<div class="aicr-eyebrow">Static analysis · optional sandbox · advisory AI</div>',
         unsafe_allow_html=True,
     )
     st.title("Code Analyzer")
@@ -1475,7 +1641,7 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
     with st.container(border=True):
         st.markdown(
             '<div class="aicr-editor-topbar"><strong>'
-            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; Ã‚Â· &nbsp;UTF-8</span></div>",  # noqa: E501
+            f"{html.escape(filename)}</strong><span>{html.escape(language.value.upper())}&nbsp; · &nbsp;UTF-8</span></div>",  # noqa: E501
             unsafe_allow_html=True,
         )
         placeholders = {
@@ -1508,10 +1674,10 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
         )
         source_bytes = len(editor_source.encode("utf-8"))
         st.caption(
-            f"{len(editor_source.splitlines())} lines Ã‚Â· {source_bytes:,} bytes Ã‚Â· "
+            f"{len(editor_source.splitlines())} lines · {source_bytes:,} bytes · "
             f"maximum {config.max_code_bytes:,} bytes"
         )
-    with st.expander("Optional pytest tests Ã‚Â· executed only inside Docker"):
+    with st.expander("Optional pytest tests · executed only inside Docker"):
         st.text_area(
             "Test suite",
             height=180,
@@ -1535,11 +1701,12 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
                 help=(
                     "Currently available for Python only and only when DOCKER_ENABLED=true. "
                     "The sandbox disables networking, uses a read-only filesystem, drops Linux "
-                    "capabilities, and applies resource limits. There is no host-execution fallback."
+                    "capabilities, and applies resource limits. "
+                    "There is no host-execution fallback."
                 ),
             )
             st.caption(
-                "Network disabled Ã‚Â· read-only filesystem Ã‚Â· no host fallback"
+                "Network disabled · read-only filesystem · no host fallback"
                 if config.docker_enabled and language == Language.PYTHON
                 else (
                     "Docker execution currently supports Python only."
@@ -1553,15 +1720,15 @@ def _render_analyzer(application: CodeReviewApplication, config: AppConfig) -> N
             st.markdown(
                 '<span class="aicr-pill aicr-pill--estimated">'
                 + (
-                    "Key configured Ã‚Â· findings are advisory"
+                    "Key configured · findings are advisory"
                     if config.has_gemini_api_key
-                    else "Not configured Ã‚Â· static analysis remains available"
+                    else "Not configured · static analysis remains available"
                 )
                 + "</span>",
                 unsafe_allow_html=True,
             )
             st.caption(
-                f"Model: {html.escape(config.gemini_model)} Ã‚Â· "
+                f"Model: {html.escape(config.gemini_model)} · "
                 f"request limit: {config.gemini_timeout_seconds}s"
             )
 
@@ -1592,9 +1759,10 @@ def _render_github_repository_review(
     application: CodeReviewApplication, config: AppConfig
 ) -> None:
     """Review a bounded set of source files from a public/private GitHub repository."""
-    with st.expander("GitHub Repository Analyzer Â· multi-file review", expanded=False):
+    with st.expander("GitHub Repository Analyzer · multi-file review", expanded=False):
         st.caption(
-            "Public repository URL ya private repository ke liye read-only GitHub token. "
+            "Enter a public repository URL, or provide a read-only "
+            "GitHub token for a private repository. "
             f"Code download hota hai, execute nahi hota. Maximum "
             f"{config.github_max_files} files / "
             f"{config.github_max_total_source_bytes / (1024 * 1024):.0f} MB source."
@@ -1616,7 +1784,7 @@ def _render_github_repository_review(
                 st.warning("Pehle GitHub repository URL enter karo.")
                 return
             try:
-                with st.spinner("Repository download aur source files filter ho rahi hainâ€¦"):
+                with st.spinner("Repository download aur source files filter ho rahi hain…"):
                     source_files, stats = download_repository_sources(
                         repo_url, token, preserve_paths=True
                     )
@@ -1682,7 +1850,7 @@ def _render_github_repository_review(
                     "It parses source without importing or executing repository code."
                 )
                 st.info(
-                    f"Included: {stats['included']} files Â· Skipped: {stats['skipped']} Â· "
+                    f"Included: {stats['included']} files · Skipped: {stats['skipped']} · "
                     f"Source size: {stats['bytes']:,} bytes"
                 )
                 completed = 0
@@ -1702,10 +1870,10 @@ def _render_github_repository_review(
                         earned = getattr(score, "earned_points", 0.0)
                         maximum = getattr(score, "evaluated_max_points", 0.0)
                         st.markdown(
-                            f"**{repository_path}** Â· {report.language.value.title()}"
+                            f"**{repository_path}** · {report.language.value.title()}"
                         )
                         st.caption(
-                            f"Quality score: {earned:.1f}/{maximum:.1f} Â· "
+                            f"Quality score: {earned:.1f}/{maximum:.1f} · "
                             f"History: {'saved' if outcome.saved_record else 'not saved'}"
                         )
                         with st.expander(f"View analysis: {repository_path}"):
@@ -1887,7 +2055,7 @@ def _current_report() -> ReviewReport | None:
 
 def _render_ai_page() -> None:
     st.markdown(
-        '<div class="aicr-eyebrow">Gemini Ã‚Â· advisory findings</div>', unsafe_allow_html=True
+        '<div class="aicr-eyebrow">Gemini · advisory findings</div>', unsafe_allow_html=True
     )
     st.title("AI Review")
     report = _current_report()
@@ -1923,10 +2091,17 @@ def _render_quality_page() -> None:
     with left:
         st.metric(
             "Evaluated score",
-            f"{score.earned_points:.1f} / {score.evaluated_max_points:.1f}",
+            (
+                "N/A"
+                if score.evaluated_max_points <= 0
+                else _display_score(
+                    score.earned_points,
+                    score.evaluated_max_points,
+                )
+            ),
         )
         st.caption(
-            f"Overall maximum: {score.overall_max_points:.0f} Ã‚Â· "
+            f"Overall maximum: {score.overall_max_points:.0f} · "
             f"{'Partial' if score.is_partial else 'Complete'} evaluation"
         )
     with right:
@@ -2098,8 +2273,15 @@ def _render_history(application: CodeReviewApplication) -> None:
         [
             {
                 "File": record.filename,
-                "Reviewed": record.created_at.strftime("%b %d, %Y Ã‚Â· %H:%M"),
-                "Score": f"{record.earned_points:.1f} / {record.evaluated_max_points:.1f}",
+                "Reviewed": record.created_at.strftime("%b %d, %Y · %H:%M"),
+                "Score": (
+                    "N/A"
+                    if record.evaluated_max_points <= 0
+                    else _display_score(
+                        record.earned_points,
+                        record.evaluated_max_points,
+                    )
+                ),
                 "Execution": record.report.execution_result.status.value.title(),
             }
             for record in matching
@@ -2109,7 +2291,7 @@ def _render_history(application: CodeReviewApplication) -> None:
     )
     labels = {
         record.id: (
-            f"{record.filename} Ã‚Â· {record.created_at:%Y-%m-%d %H:%M} Ã‚Â· "
+            f"{record.filename} · {record.created_at:%Y-%m-%d %H:%M} · "
             f"{record.earned_points:.1f} pts"
         )
         for record in matching
@@ -2178,13 +2360,13 @@ def _render_settings(config: AppConfig) -> None:
         st.write(f"Image: `{config.docker_image}`")
         st.write(f"Execution limit: **{config.sandbox_timeout_seconds} seconds**")
         st.write(
-            f"Resource limits: {config.sandbox_memory_limit} memory Ã‚Â· "
-            f"{config.sandbox_cpu_limit} CPU Ã‚Â· {config.sandbox_pids_limit} processes"
+            f"Resource limits: {config.sandbox_memory_limit} memory · "
+            f"{config.sandbox_cpu_limit} CPU · {config.sandbox_pids_limit} processes"
         )
         st.caption("Docker daemon readiness is checked only when an execution is requested.")
     st.divider()
     st.subheader("Application")
-    st.write("AI Code Reviewer Ã‚Â· local SQLite history Ã‚Â· Python static analysis")
+    st.write("AI Code Reviewer · local SQLite history · Python static analysis")
     st.caption("Uploaded or pasted source is never executed on the host.")
 
 
@@ -2193,11 +2375,18 @@ def _render_report(report: ReviewReport) -> None:
     st.divider()
     with st.container(border=True):
         st.markdown('<div class="aicr-eyebrow">Review complete</div>', unsafe_allow_html=True)
-        st.header(f"Latest report Ã‚Â· {report.filename}")
+        st.header(f"Latest report · {report.filename}")
         cols = st.columns(3)
         cols[0].metric(
             "Evaluated score",
-            f"{score.earned_points:.1f} / {score.evaluated_max_points:.1f}",
+            (
+                "N/A"
+                if score.evaluated_max_points <= 0
+                else _display_score(
+                    score.earned_points,
+                    score.evaluated_max_points,
+                )
+            ),
         )
         cols[1].metric("Overall maximum", f"{score.overall_max_points:.0f}")
         cols[2].metric("Evaluation", "Partial" if score.is_partial else "Complete")
@@ -2217,7 +2406,15 @@ def _render_report(report: ReviewReport) -> None:
             mime="application/pdf",
             key=f"download-{report.submission_id or report.created_at.isoformat()}",
         )
-    tabs = st.tabs(["Overview", "Complexity estimates", "Execution", "AI review"])
+    tabs = st.tabs(
+        [
+            "Overview",
+            "Universal analysis",
+            "Complexity estimates",
+            "Execution",
+            "AI review",
+        ]
+    )
     with tabs[0]:
         _render_score_categories(report)
         col_ast, col_ruff = st.columns(2)
@@ -2290,7 +2487,7 @@ def _render_report(report: ReviewReport) -> None:
             st.write("No findings match the selected severities.")
         for finding in visible_bugs:
             st.markdown(
-                f"**{finding.severity.value.upper()} Â· {finding.rule_id} Â· line {finding.line}** â€” "
+                f"**{finding.severity.value.upper()} · {finding.rule_id} · line {finding.line}** — "
                 f"{finding.title} ({finding.confidence} confidence)"
             )
             st.write(finding.description)
@@ -2299,6 +2496,29 @@ def _render_report(report: ReviewReport) -> None:
         for limitation in bugs.limitations:
             st.caption(limitation)
     with tabs[1]:
+        universal = report.universal_analysis or {}
+        st.subheader("Cross-language structural analysis")
+        st.caption(universal.get("coverage_note", "Heuristic analysis; verify findings manually."))
+        metrics = universal.get("metrics", {})
+        if metrics:
+            st.json(metrics)
+        st.markdown("#### Findings")
+        findings = universal.get("findings", [])
+        if not findings:
+            st.success("No generic patterns detected. This does not prove the code is defect-free.")
+        for finding in findings:
+            severity = str(finding.get("severity", "info")).upper()
+            finding_id = finding.get("id", "Finding")
+            line_number = finding.get("line", "N/A")
+            message = finding.get("message", "")
+            st.warning(
+                f"{severity} | {finding_id} | Line {line_number} | {message}"
+            )
+        st.markdown("#### Improvement opportunities")
+        for recommendation in universal.get("recommendations", []):
+            st.write(f"- {recommendation}")
+        st.caption(universal.get("score_note", "No unsupported universal score is generated."))
+    with tabs[2]:
         estimate = report.complexity_estimate
         st.subheader("Heuristic time and space estimates")
         st.caption(estimate.disclaimer)
@@ -2312,7 +2532,7 @@ def _render_report(report: ReviewReport) -> None:
         cols[0].metric("Time complexity (heuristic estimate)", estimate.estimated_time)
         cols[1].metric("Space complexity (heuristic estimate)", estimate.estimated_space)
         st.write(
-            f"Maximum loop depth: {estimate.max_loop_depth} Ã‚Â· "
+            f"Maximum loop depth: {estimate.max_loop_depth} · "
             f"Recursion detected: {estimate.has_recursion}"
         )
         for reason in estimate.reasoning:
@@ -2328,9 +2548,9 @@ def _render_report(report: ReviewReport) -> None:
             f"Maximum cyclomatic complexity: "
             f"{_display(report.radon_result.max_complexity)}"
         )
-    with tabs[2]:
-        _render_execution(report)
     with tabs[3]:
+        _render_execution(report)
+    with tabs[4]:
         _render_ai_review(report.ai_review)
 
 
@@ -2338,13 +2558,13 @@ def _render_execution(report: ReviewReport) -> None:
     result = report.execution_result
     st.subheader("Docker sandbox execution")
     _render_status_pill(result.status)
-    st.write(f"Executed: **{result.executed}** Ã‚Â· Exit code: {_display(result.exit_code)}")
+    st.write(f"Executed: **{result.executed}** · Exit code: {_display(result.exit_code)}")
     st.write(
         f"Tests: {result.tests_run} run, {result.tests_passed} passed, "
         f"{result.tests_failed} failed, {result.tests_errors} errors, "
         f"{result.tests_skipped} skipped."
     )
-    st.write(f"Timed out: {result.timed_out} Ã‚Â· Duration: {_display(result.duration_ms)} ms")
+    st.write(f"Timed out: {result.timed_out} · Duration: {_display(result.duration_ms)} ms")
     if result.reason:
         if result.status in {MetricStatus.UNAVAILABLE, MetricStatus.FAILED}:
             st.error(result.reason)
@@ -2358,7 +2578,7 @@ def _render_execution(report: ReviewReport) -> None:
             continue
         with st.expander(title):
             st.caption(
-                f"Return code: {_display(diagnostics.return_code)} Ã‚Â· "
+                f"Return code: {_display(diagnostics.return_code)} · "
                 f"Timed out: {diagnostics.timed_out}"
             )
             if diagnostics.error:
@@ -2416,17 +2636,17 @@ def _render_issue_list(issues: list[CodeIssue]) -> None:
             location_parts.append(f"column {issue.column}")
         location = ", ".join(location_parts) or "location unavailable"
         st.write(
-            f"**{issue.severity.value.upper()} Ã‚Â· {issue.code} Ã‚Â· {location}** Ã¢â‚¬â€ {issue.message}"
+            f"**{issue.severity.value.upper()} · {issue.code} · {location}** — {issue.message}"
         )
 
 
 def _render_ai_review(review: AIReviewResult) -> None:
     st.subheader("Gemini advisory review")
-    error_code = f" Ã‚Â· HTTP {review.api_error_code}" if review.api_error_code else ""
-    error_status = f" Ã‚Â· {review.api_error_status}" if review.api_error_status else ""
+    error_code = f" · HTTP {review.api_error_code}" if review.api_error_code else ""
+    error_status = f" · {review.api_error_status}" if review.api_error_status else ""
     _render_status_pill(review.status, f"{review.status.value}{error_code}{error_status}")
     st.caption(
-        f"Model: {_display(review.model_name)} Ã‚Â· AI findings are hypotheses and may be incorrect."
+        f"Model: {_display(review.model_name)} · AI findings are hypotheses and may be incorrect."
     )
     if review.error_message:
         st.info(review.error_message)
@@ -2495,7 +2715,178 @@ def _display(value: object) -> str:
     return "Not available" if value is None else str(value)
 
 
+def _display_score(earned: object, maximum: object) -> str:
+    """Display unavailable score denominators as N/A, never as 0.0 / 0.0."""
+    try:
+        max_value = float(maximum)
+        earned_value = float(earned)
+    except (TypeError, ValueError):
+        return "N/A"
+    if max_value <= 0:
+        return "N/A"
+    return f"{earned_value:.1f} / {max_value:.1f}"
+
+
 if __name__ == "__main__":
     main()
 
+
+
+# AICR_PREMIUM_THEME_2026
+st.markdown(
+    """
+    <style>
+    :root {
+        --aicr-bg: #080B14;
+        --aicr-surface: #111827;
+        --aicr-blue: #2563EB;
+        --aicr-blue-light: #60A5FA;
+        --aicr-lime: #B7F34A;
+        --aicr-text: #F3F6FF;
+        --aicr-muted: #A7B2C8;
+        --aicr-border: rgba(148, 163, 184, 0.18);
+    }
+
+    .stApp {
+        background:
+            radial-gradient(ellipse at 10% 0%,
+            rgba(37, 99, 235, 0.13), transparent 38%),
+            var(--aicr-bg);
+        color: var(--aicr-text);
+    }
+
+    [data-testid="stHeader"] {
+        background: rgba(8, 11, 20, 0.88);
+    }
+
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0D1424, #080B14);
+        border-right: 1px solid var(--aicr-border);
+    }
+
+    h1, h2, h3, h4 {
+        color: var(--aicr-text) !important;
+        letter-spacing: -0.035em;
+    }
+
+    p, label, li {
+        color: var(--aicr-muted);
+    }
+
+    [data-testid="stMetric"] {
+        background: linear-gradient(145deg, #172238, #101827);
+        border: 1px solid var(--aicr-border);
+        border-radius: 14px;
+        padding: 18px 20px;
+        transition: border-color 160ms ease, transform 160ms ease;
+    }
+
+    [data-testid="stMetric"]:hover {
+        border-color: rgba(96, 165, 250, 0.65);
+        transform: translateY(-2px);
+    }
+
+    [data-testid="stMetricValue"] {
+        color: var(--aicr-text) !important;
+        font-weight: 800;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: var(--aicr-muted) !important;
+    }
+
+    .stButton > button,
+    .stFormSubmitButton > button {
+        background: linear-gradient(110deg, #2563EB, #1D4ED8);
+        color: #FFFFFF;
+        border: 1px solid rgba(96, 165, 250, 0.45);
+        border-radius: 10px;
+        min-height: 42px;
+        font-weight: 700;
+        transition: all 160ms ease;
+    }
+
+    .stButton > button:hover,
+    .stFormSubmitButton > button:hover {
+        background: linear-gradient(110deg, #3B82F6, #2563EB);
+        border-color: var(--aicr-lime);
+        color: #FFFFFF;
+        transform: translateY(-1px);
+    }
+
+    .stTextInput input,
+    .stTextArea textarea,
+    .stNumberInput input,
+    .stSelectbox div[data-baseweb="select"],
+    .stMultiSelect div[data-baseweb="select"] {
+        background: #111827;
+        color: var(--aicr-text);
+        border-color: var(--aicr-border);
+        border-radius: 9px;
+    }
+
+    .stTextInput input:focus,
+    .stTextArea textarea:focus {
+        border-color: var(--aicr-blue-light);
+        box-shadow: 0 0 0 1px var(--aicr-blue);
+    }
+
+    [data-testid="stTabs"] button[role="tab"] {
+        color: var(--aicr-muted);
+        font-weight: 650;
+    }
+
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: var(--aicr-lime);
+        border-bottom-color: var(--aicr-lime);
+    }
+
+    [data-testid="stExpander"] {
+        background: rgba(17, 24, 39, 0.82);
+        border: 1px solid var(--aicr-border);
+        border-radius: 12px;
+    }
+
+    [data-testid="stAlert"] {
+        border-radius: 10px;
+    }
+
+    [data-testid="stDataFrame"],
+    [data-testid="stTable"] {
+        border: 1px solid var(--aicr-border);
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    [data-testid="stProgressBar"] > div > div {
+        background: var(--aicr-lime);
+    }
+
+    hr {
+        border-color: var(--aicr-border);
+    }
+
+    a {
+        color: var(--aicr-blue-light);
+    }
+
+    a:hover {
+        color: var(--aicr-lime);
+    }
+
+    ::selection {
+        background: rgba(37, 99, 235, 0.45);
+        color: #FFFFFF;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            transition-duration: 0.01ms !important;
+            animation-duration: 0.01ms !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 

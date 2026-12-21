@@ -1,4 +1,4 @@
-﻿"""Safe, bounded GitHub repository source downloader using the Git Trees API."""
+"""Safe, bounded GitHub repository source downloader using the Git Trees API."""
 from __future__ import annotations
 
 import base64
@@ -25,6 +25,13 @@ _SKIP_PARTS = {
 
 _MAX_PULL_REQUEST_FILE_PAGES = 30
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject redirects to prevent credentials being forwarded elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class GitHubRepositoryError(ValueError):
     """Safe user-facing repository retrieval error."""
 
@@ -36,13 +43,13 @@ def parse_github_url(url: str) -> tuple[str, str]:
     )
     if not match:
         raise GitHubRepositoryError(
-            "Valid GitHub URL daalo: https://github.com/owner/repository"
+            "Enter a valid GitHub URL, such as https://github.com/owner/repository."
         )
     owner, repo = match.groups()
     if repo.endswith(".git"):
         repo = repo[:-4]
     if not repo or repo in {".", ".."}:
-        raise GitHubRepositoryError("Repository name valid nahi hai.")
+        raise GitHubRepositoryError("The repository name is invalid.")
     return owner, repo
 
 
@@ -80,28 +87,30 @@ def _request(url: str, token: str | None = None, max_bytes: int | None = None) -
         headers["Authorization"] = f"Bearer {clean_token}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310 - URL validated against official HTTPS GitHub API host
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        with opener.open(request, timeout=20) as response:  # nosec B310 - URL validated against api.github.com
             data = response.read(limit + 1)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             raise GitHubRepositoryError(
-                "Repository nahi mila, private hai, ya token ko access nahi hai."
+                "Repository not found. Check the owner and repository name, "
+                "and confirm that you have access."
             ) from exc
         if exc.code in {401, 403, 429}:
             raise GitHubRepositoryError(
-                "GitHub access denied/rate limit. Private repo ke liye "
-                "read-only Contents permission wala token check karo."
+                "GitHub denied the request or the API rate limit was reached. "
+                "For private repositories, check that the token has read-only Contents access."
             ) from exc
         raise GitHubRepositoryError(
             f"GitHub request failed (HTTP {exc.code})."
         ) from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise GitHubRepositoryError(
-            "GitHub se connect nahi ho paya. Internet check karo."
+            "Could not connect to GitHub. Check the network connection and try again."
         ) from exc
     if len(data) > limit:
         raise GitHubRepositoryError(
-            "GitHub response configured size limit se bada hai."
+            "The GitHub response exceeds the configured size limit."
         )
     return data
 
@@ -110,9 +119,9 @@ def _json_request(url: str, token: str | None, max_bytes: int) -> dict:
     try:
         result = json.loads(_request(url, token, max_bytes).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise GitHubRepositoryError("GitHub ka response valid JSON nahi hai.") from exc
+        raise GitHubRepositoryError("GitHub returned invalid JSON.") from exc
     if not isinstance(result, dict):
-        raise GitHubRepositoryError("GitHub ka response unexpected format mein hai.")
+        raise GitHubRepositoryError("GitHub returned an unexpected response format.")
     return result
 
 
@@ -120,7 +129,7 @@ def _json_array_request(url: str, token: str | None, max_bytes: int) -> list:
     try:
         result = json.loads(_request(url, token, max_bytes).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise GitHubRepositoryError("GitHub ka response valid JSON nahi hai.") from exc
+        raise GitHubRepositoryError("GitHub returned invalid JSON.") from exc
     if not isinstance(result, list):
         raise GitHubRepositoryError("GitHub PR files response was invalid.")
     return result
@@ -137,13 +146,15 @@ def _get_tree_entries(
     if not result.get("truncated"):
         entries = result.get("tree", [])
         if not isinstance(entries, list):
-            raise GitHubRepositoryError("GitHub tree response invalid hai.")
+            raise GitHubRepositoryError("GitHub returned an invalid repository tree.")
         return entries
 
     # Recursive Git Trees responses can be truncated on very large repositories.
     root_sha = result.get("sha")
     if not isinstance(root_sha, str) or not root_sha:
-        raise GitHubRepositoryError("Large repository ka tree fallback unavailable hai.")
+        raise GitHubRepositoryError(
+            "A safe tree traversal is unavailable for this large repository."
+        )
 
     pending = deque([("", root_sha)])
     visited: set[str] = set()
@@ -161,7 +172,7 @@ def _get_tree_entries(
         directory_tree = _json_request(url, token, max_bytes)
         children = directory_tree.get("tree", [])
         if not isinstance(children, list):
-            raise GitHubRepositoryError("GitHub directory tree invalid hai.")
+            raise GitHubRepositoryError("GitHub returned an invalid directory tree.")
 
         for item in children:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
@@ -169,7 +180,7 @@ def _get_tree_entries(
             visited_count += 1
             if visited_count > max_tree_nodes:
                 raise GitHubRepositoryError(
-                    "Repository tree bahut bada hai; safe traversal limit reached."
+                    "The repository tree is too large; the safe traversal limit was reached."
                 )
 
             path = f"{prefix}/{item['path']}" if prefix else item["path"]
@@ -197,7 +208,7 @@ def download_repository_sources(
     metadata = _json_request(api_base, token, min(config.github_max_archive_bytes, 1_048_576))
     branch = metadata.get("default_branch")
     if not isinstance(branch, str) or not branch:
-        raise GitHubRepositoryError("Repository ka default branch nahi mila.")
+        raise GitHubRepositoryError("The repository default branch was not found.")
 
     entries = _get_tree_entries(
         api_base, branch, token, config.github_max_archive_bytes
@@ -292,7 +303,7 @@ def download_repository_sources(
         total += len(raw)
 
     if not files:
-        raise GitHubRepositoryError("Repository mein supported source files nahi mile.")
+        raise GitHubRepositoryError("No supported source files were found in the repository.")
 
     return files, {
         "included": len(files),

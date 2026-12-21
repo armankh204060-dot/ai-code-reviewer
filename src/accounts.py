@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import hashlib
 import hmac
@@ -31,10 +31,14 @@ class AccountService:
     def _connect(self):
         connection = sqlite3.connect(self.db_path, timeout=10)
         connection.row_factory = sqlite3.Row
+        connection.execute('PRAGMA foreign_keys = ON')
+        connection.execute('PRAGMA busy_timeout = 10000')
         return connection
 
     def initialize(self) -> None:
         with self._connect() as db:
+            if str(self.db_path) != ':memory:':
+                db.execute('PRAGMA journal_mode = WAL')
             db.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY NOT NULL,
@@ -231,12 +235,7 @@ class AccountService:
                 (uuid4().hex, row["id"]),
             )
 
-        configured_admin = os.getenv("AICR_ADMIN_EMAIL", "").strip().lower()
-        role = (
-            "admin"
-            if configured_admin and row["email"].lower() == configured_admin
-            else "member"
-        )
+        role = row["role"]
         return Account(
             row["id"], row["email"], role, row["name"], row["username"]
         )
@@ -276,38 +275,184 @@ class AccountService:
                 (uuid4().hex, row["id"]),
             )
 
-        configured_admin = os.getenv("AICR_ADMIN_EMAIL", "").strip().lower()
-        role = (
-            "admin"
-            if configured_admin and row["email"].lower() == configured_admin
-            else "member"
-        )
+        role = row["role"]
         return Account(
             row["id"], row["email"], role, row["name"], row["username"]
         )
 
-    def admin_metrics(self) -> dict[str, int]:
-        """Workspace-wide metrics; call only from the admin interface."""
+    # AICR_ACCOUNT_SECURITY_V2
+    def _require_admin(self, db, actor_id: str) -> None:
+        """Require an active administrator in the local workspace."""
+        row = db.execute(
+            """
+            SELECT m.role
+            FROM team_memberships AS m
+            INNER JOIN users AS u ON u.id = m.user_id
+            WHERE m.user_id = ?
+              AND m.team_id = 'local-team'
+              AND u.is_active = 1
+            """,
+            (actor_id,),
+        ).fetchone()
+
+        if row is None or row["role"] != "admin":
+            raise PermissionError(
+                "Active administrator permission is required."
+            )
+
+    def update_user_status(
+        self, actor_id: str, target_user_id: str, is_active: bool
+    ) -> None:
+        """Allow an administrator to activate or deactivate a member."""
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require_admin(db, actor_id)
+
+            target = db.execute(
+                """
+                SELECT u.id, u.is_active, m.role
+                FROM users u
+                JOIN team_memberships m ON m.user_id = u.id
+                WHERE u.id = ? AND m.team_id = 'local-team'
+                """,
+                (target_user_id,),
+            ).fetchone()
+
+            if target is None:
+                raise ValueError("User was not found.")
+
+            if not is_active and target["role"] == "admin":
+                remaining = db.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM users u
+                    JOIN team_memberships m ON m.user_id = u.id
+                    WHERE m.team_id = 'local-team'
+                      AND m.role = 'admin'
+                      AND u.is_active = 1
+                      AND u.id != ?
+                    """,
+                    (target_user_id,),
+                ).fetchone()[0]
+
+                if int(remaining) == 0:
+                    raise ValueError("The last active administrator cannot be deactivated.")
+
+            db.execute(
+                "UPDATE users SET is_active = ? WHERE id = ?",
+                (int(is_active), target_user_id),
+            )
+
+    def update_user_role(
+        self, actor_id: str, target_user_id: str, role: str
+    ) -> None:
+        """Allow an administrator to change a member's workspace role."""
+        if role not in {"admin", "member"}:
+            raise ValueError("Role must be admin or member.")
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require_admin(db, actor_id)
+
+            target = db.execute(
+                """
+                SELECT u.id, u.is_active, m.role
+                FROM users u
+                JOIN team_memberships m ON m.user_id = u.id
+                WHERE u.id = ? AND m.team_id = 'local-team'
+                """,
+                (target_user_id,),
+            ).fetchone()
+
+            if target is None:
+                raise ValueError("User was not found.")
+
+            if (
+                target["role"] == "admin"
+                and role != "admin"
+                and target["is_active"]
+            ):
+                remaining = db.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM users u
+                    JOIN team_memberships m ON m.user_id = u.id
+                    WHERE m.team_id = 'local-team'
+                      AND m.role = 'admin'
+                      AND u.is_active = 1
+                      AND u.id != ?
+                    """,
+                    (target_user_id,),
+                ).fetchone()[0]
+
+                if int(remaining) == 0:
+                    raise ValueError("The last active administrator cannot be demoted.")
+
+            db.execute(
+                """
+                UPDATE team_memberships
+                SET role = ?
+                WHERE user_id = ? AND team_id = 'local-team'
+                """,
+                (role, target_user_id),
+            )
+
+    def admin_metrics(self, actor_id: str) -> dict[str, int]:
+        """Return workspace metrics for an active administrator."""
+        with self._connect() as db:
+            self._require_admin(db, actor_id)
+
             users = db.execute(
                 "SELECT COUNT(*) FROM users WHERE is_active = 1"
             ).fetchone()[0]
+
             reviews = db.execute(
                 "SELECT COUNT(*) FROM reviews"
             ).fetchone()[0]
+
             logins = db.execute(
                 "SELECT COUNT(*) FROM login_events"
             ).fetchone()[0]
+
         return {
             "total_users": int(users),
             "total_reviews": int(reviews),
             "total_logins": int(logins),
         }
 
-    def list_users(self) -> list[dict[str, object]]:
-        """Return safe account metadata; never return password hashes."""
+    def get_account(self, user_id: str) -> Account | None:
+        """Return the current active account and database membership role."""
         with self._connect() as db:
-            rows = db.execute("""
+            row = db.execute(
+                """
+                SELECT u.id, u.email, u.name, u.username, m.role
+                FROM users u
+                JOIN team_memberships m ON m.user_id = u.id
+                WHERE u.id = ?
+                  AND m.team_id = 'local-team'
+                  AND u.is_active = 1
+                """,
+                (user_id,),
+            ).fetchone()
+
+        if row is None:
+            return None
+
+        return Account(
+            id=str(row["id"]),
+            email=str(row["email"]),
+            role=str(row["role"]),
+            name=str(row["name"] or ""),
+            username=str(row["username"] or ""),
+        )
+
+    def list_users(self, actor_id: str) -> list[dict[str, object]]:
+        """Return safe account metadata for an active administrator."""
+        with self._connect() as db:
+            self._require_admin(db, actor_id)
+
+            rows = db.execute(
+                """
                 SELECT
                     u.id,
                     u.name,
@@ -319,13 +464,17 @@ class AccountService:
                     COUNT(DISTINCT r.id) AS review_count,
                     COUNT(DISTINCT l.id) AS login_count,
                     MAX(l.logged_at) AS last_login
-                FROM users u
-                LEFT JOIN team_memberships m
-                    ON m.user_id = u.id AND m.team_id = 'local-team'
-                LEFT JOIN reviews r ON r.user_id = u.id
-                LEFT JOIN login_events l ON l.user_id = u.id
-                GROUP BY u.id, u.name, u.username, u.email,
-                         m.role, u.is_active, u.created_at
+                FROM users AS u
+                LEFT JOIN team_memberships AS m
+                    ON m.user_id = u.id
+                    AND m.team_id = 'local-team'
+                LEFT JOIN reviews AS r ON r.user_id = u.id
+                LEFT JOIN login_events AS l ON l.user_id = u.id
+                GROUP BY
+                    u.id, u.name, u.username, u.email,
+                    m.role, u.is_active, u.created_at
                 ORDER BY u.created_at DESC
-            """).fetchall()
+                """
+            ).fetchall()
+
         return [dict(row) for row in rows]

@@ -80,6 +80,12 @@ class CompilerAnalyzer:
                 )
 
         elif executable == "javac":
+            if any(marker in output for marker in (
+                "package jakarta.", "package org.springframework.",
+                "package javax.", "cannot find symbol",
+            )) and ("package " in output and "does not exist" in output
+                    or "cannot find symbol" in output):
+                return []
             for match in JAVA_PATTERN.finditer(output):
                 line, level, message = match.groups()
                 issues.append(
@@ -145,7 +151,10 @@ class CompilerAnalyzer:
                     int(line), int(column) if column else None, level,
                 ))
 
-        elif executable == "php" and ("parse error" in output.lower() or "errors parsing" in output.lower()):
+        elif executable == "php" and (
+            "parse error" in output.lower()
+            or "errors parsing" in output.lower()
+        ):
             line_match = PHP_LOCATION.search(output)
             issues.append(self._issue(
                 "PHP_SYNTAX_ERROR", output.strip(),
@@ -254,9 +263,18 @@ class CompilerAnalyzer:
                         "$tokens=$null; $errors=$null; "
                         "[System.Management.Automation.Language.Parser]::ParseFile("
                         "$args[0], [ref]$tokens, [ref]$errors) | Out-Null; "
-                        "if ($errors.Count) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }"
+                        "if ($errors.Count) { $errors | ForEach-Object "
+            "{ Write-Error $_.Message }; exit 1 }"
                     )
-                    command = [binary, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", parser_script, str(source_path)]
+                    command = [
+            binary,
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            parser_script,
+            str(source_path),
+        ]
                 else:
                     command = [binary, *arguments, str(source_path)]
 
@@ -281,6 +299,20 @@ class CompilerAnalyzer:
                 issues = self._parse_diagnostics(
                     sanitized, executable, safe_name
                 )
+
+                if executable == "javac" and any(
+                    marker in sanitized
+                    for marker in ("package ", "cannot find symbol")
+                ) and ("does not exist" in sanitized or "cannot find symbol" in sanitized):
+                    return {
+                        "available": False,
+                        "valid": False,
+                        "message": (
+                            "Java syntax check is unavailable because required dependencies "
+                            "could not be resolved. Maven and Gradle builds are not run."
+                        ),
+                        "issues": [],
+                    }
 
                 if result.returncode != 0 and not issues:
                     issues.append(

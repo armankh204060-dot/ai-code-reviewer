@@ -15,6 +15,7 @@ from src.analyzers import (
     RadonAnalyzer,
     RuffAnalyzer,
 )
+from src.analyzers.universal_analyzer import UniversalAnalyzer
 from src.config import AppConfig
 from src.languages.compiler_analyzer import CompilerAnalyzer
 from src.models import (
@@ -79,6 +80,9 @@ class CodeReviewApplication:
         self.is_admin = is_admin
         self.sandbox_runner = sandbox_runner or DockerSandboxRunner(config)
         self.ai_reviewer = ai_reviewer or GeminiCodeReviewer(config)
+        # Pass the authenticated application identity to Gemini quota tracking.
+        if hasattr(self.ai_reviewer, "user_id"):
+            self.ai_reviewer.user_id = str(self.user_id or "anonymous")
         self.ast_analyzer = ASTAnalyzer()
         self.ruff_analyzer = RuffAnalyzer()
         self.radon_analyzer = RadonAnalyzer()
@@ -87,6 +91,7 @@ class CodeReviewApplication:
         self.compiler_analyzer = CompilerAnalyzer()
         self.security_analyzer = SecurityAnalyzer()
         self.language_bug_analyzer = LanguageBugAnalyzer()
+        self.universal_analyzer = UniversalAnalyzer()
         self.scoring_engine = ScoringEngine()
 
     def review(
@@ -172,6 +177,10 @@ class CodeReviewApplication:
                 status=MetricStatus.DISABLED,
                 error_message="AI review was disabled for this review.",
             )
+        universal_analysis = self.universal_analyzer.analyze(
+            submission.source_code,
+            submission.filename,
+        )
         security_result = self.security_analyzer.analyze(
             submission.source_code,
             submission.filename,
@@ -199,6 +208,7 @@ class CodeReviewApplication:
             ai_review=ai_review,
             security_result=security_result,
             bug_analysis=bug_analysis,
+            universal_analysis=universal_analysis,
         )
         try:
             if self.user_id is None:

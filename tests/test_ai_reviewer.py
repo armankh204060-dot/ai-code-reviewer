@@ -16,6 +16,25 @@ from src.ai.reviewer import GeminiCodeReviewer, _split_source
 from src.config import AppConfig
 from src.models import MetricStatus
 
+
+@pytest.fixture(autouse=True)
+def _isolate_gemini_quota(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use an isolated quota database for every reviewer test."""
+    from src import gemini_quota
+
+    real_manager = gemini_quota.GeminiQuotaManager
+
+    class TestQuotaManager(real_manager):
+        def __init__(self) -> None:
+            super().__init__(
+                database=tmp_path / "gemini_test_usage.db",
+                daily_user_limit=10000,
+                daily_global_limit=100000,
+            )
+
+    monkeypatch.setattr(gemini_quota, "GeminiQuotaManager", TestQuotaManager)
+
+
 _VALID_RESPONSE = {
     "summary": "A simple addition function.",
     "code_explanation": "The function returns the sum of its inputs.",

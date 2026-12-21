@@ -4,7 +4,7 @@ from src.models import Language, Severity
 
 def test_registry_covers_every_supported_language():
     assert set(LANGUAGE_RULES) == set(Language)
-    assert len(LANGUAGE_RULES) == 20
+    assert len(LANGUAGE_RULES) >= 20
 
 
 def test_python_reports_explicit_none_dereference_and_empty_handler():

@@ -309,3 +309,89 @@ class LanguageBugAnalyzer:
             "analysis is performed."
         ]
         return BugAnalysisResult(findings=findings, limitations=limitations)
+
+
+
+# AICR_DIVISION_BY_ZERO_UPGRADE_V2
+def _aicr_install_division_rule():
+    import re
+
+    from src.models import BugFinding, Severity
+
+    original = LanguageBugAnalyzer.analyze
+    if getattr(original, "_aicr_division_v2", False):
+        return
+
+    def make_finding(language, number, line):
+        fields = getattr(BugFinding, "model_fields", {})
+        if not fields:
+            return None
+
+        values = {
+            "rule_id": "PY_POSSIBLE_DIVISION_BY_ZERO",
+            "code": "PY_POSSIBLE_DIVISION_BY_ZERO",
+            "category": "bug",
+            "language": language,
+            "title": "Possible division by zero",
+            "message": "The denominator uses len(...), which may be zero for an empty collection.",
+            "description": (
+                    "Division by len(collection) can raise ZeroDivisionError "
+                    "when the collection is empty."
+                ),
+            "severity": getattr(Severity, "MEDIUM", list(Severity)[0]),
+            "line": number,
+            "column": 1,
+            "code_snippet": line.strip()[:300],
+            "confidence": "medium",
+            "source": "heuristic",
+            "suggested_fix": "Check that the collection is not empty before dividing.",
+            "recommendation": "Check that the collection is not empty before dividing.",
+        }
+
+        data = {}
+        for name, field in fields.items():
+            if name in values:
+                data[name] = values[name]
+            elif field.is_required():
+                return None
+
+        try:
+            return BugFinding(**data)
+        except Exception:
+            return None
+
+    def enhanced(self, source, language):
+        result = original(self, source, language)
+        findings = list(getattr(result, "findings", []) or [])
+        existing = {
+            (getattr(item, "rule_id", getattr(item, "code", "")), getattr(item, "line", None))
+            for item in findings
+        }
+
+        lines = str(source).splitlines()
+        pattern = re.compile(r"/\s*len\s*\(\s*[A-Za-z_]\w*\s*\)")
+
+        for number, line in enumerate(lines, 1):
+            clean = line.strip()
+            if not clean or clean.startswith(("#", "//", "/*", "*")):
+                continue
+
+            if not pattern.search(line):
+                continue
+
+            key = ("PY_POSSIBLE_DIVISION_BY_ZERO", number)
+            if key in existing:
+                continue
+
+            finding = make_finding(language, number, line)
+            if finding is not None:
+                findings.append(finding)
+                existing.add(key)
+
+        return result.model_copy(update={"findings": findings})
+
+    enhanced._aicr_division_v2 = True
+    LanguageBugAnalyzer.analyze = enhanced
+
+
+_aicr_install_division_rule()

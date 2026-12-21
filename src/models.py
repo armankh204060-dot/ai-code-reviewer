@@ -54,6 +54,31 @@ class Language(StrEnum):
     SHELL = "shell"
     POWERSHELL = "powershell"
     LUA = "lua"
+    CSHARP = "csharp"
+    SCALA = "scala"
+    GROOVY = "groovy"
+    PERL = "perl"
+    ELIXIR = "elixir"
+    ERLANG = "erlang"
+    CLOJURE = "clojure"
+    HASKELL = "haskell"
+    JULIA = "julia"
+    OBJECTIVE_C = "objective-c"
+    ASSEMBLY = "assembly"
+    ZIG = "zig"
+    SOLIDITY = "solidity"
+    OCAML = "ocaml"
+    FSHARP = "fsharp"
+    VISUAL_BASIC = "visual-basic"
+    MATLAB = "matlab"
+    FORTRAN = "fortran"
+    COBOL = "cobol"
+    VLANG = "vlang"
+    NIM = "nim"
+    DLANG = "dlang"
+    CRYSTAL = "crystal"
+    RACKET = "racket"
+    LISP = "lisp"
 
 
 class SubmissionInput(BaseModel):
@@ -320,3 +345,4 @@ class ReviewReport(BaseModel):
     ai_review: AIReviewResult
     security_result: SecurityAnalysisResult = Field(default_factory=SecurityAnalysisResult)
     bug_analysis: BugAnalysisResult = Field(default_factory=BugAnalysisResult)
+    universal_analysis: dict[str, object] = Field(default_factory=dict)

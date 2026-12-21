@@ -3,6 +3,7 @@
 This scanner does not parse a complete grammar. Results are explicitly estimates,
 not proofs, and must never be used as a correctness or scoring signal.
 """
+
 from __future__ import annotations
 
 import re
@@ -13,7 +14,9 @@ from src.models import ComplexityEstimate, MetricStatus
 _LOOP_RE = re.compile(r"\b(for|while|foreach)\b|\.(?:forEach|map|filter)\s*\(", re.I)
 _FUNCTION_PATTERNS = (
     re.compile(r"\b(?:function|func|fn|fun|def)\s+([A-Za-z_$][\w$]*)\s*\("),
-    re.compile(r"\b(?:public|private|protected|static|async|export|const|let)\s+(?:async\s+)?([A-Za-z_$][\w$]*)\s*=\s*(?:function|\([^)]*\)\s*=>)"),
+    re.compile(
+        r"\b(?:public|private|protected|static|async|export|const|let)\s+(?:async\s+)?([A-Za-z_$][\w$]*)\s*=\s*(?:function|\([^)]*\)\s*=>)"
+    ),
 )
 _COMMENT_PATTERNS = (
     re.compile(r"//.*$"),
@@ -36,8 +39,17 @@ class MultiLanguageComplexityEstimator:
 
     def estimate(self, source_code: str, filename: str) -> ComplexityEstimate:
         extension = Path(filename).suffix.lower()
-        lines = [_clean_line(line) for line in source_code.splitlines()]
-        loop_lines = [i for i, line in enumerate(lines) if _LOOP_RE.search(line)]
+        # AICR_COMPLEXITY_PREPROCESS_V3
+        # Remove comments before counting loops; preserve line count and indentation.
+        raw_lines = source_code.splitlines()
+        lines = [_clean_line(line) for line in raw_lines]
+        loop_lines = [
+            i
+            for i, line in enumerate(lines)
+            if _LOOP_RE.search(line)
+            and line.strip()
+            and not line.lstrip().startswith(("#", "//", "--", "*"))
+        ]
         max_depth = self._estimate_loop_depth(lines, loop_lines)
 
         functions: set[str] = set()
@@ -58,12 +70,16 @@ class MultiLanguageComplexityEstimator:
                 has_recursion = True
                 break
 
-
-        has_allocation = bool(re.search(
-            r"\b(new|make|append|push|push_back|Array|List|Map|Set|vector|malloc|calloc)\b|\[\s*\]",
-            "\n".join(lines), re.I,
-        ))
-        has_recursion = has_recursion or bool(re.search(r"\b(?:self|this)\s*\.\s*[A-Za-z_$][\w$]*\s*\(", "\n".join(lines)))
+        has_allocation = bool(
+            re.search(
+                r"\b(new|make|append|push|push_back|Array|List|Map|Set|vector|malloc|calloc)\b|\[\s*\]",
+                "\n".join(lines),
+                re.I,
+            )
+        )
+        has_recursion = has_recursion or bool(
+            re.search(r"\b(?:self|this)\s*\.\s*[A-Za-z_$][\w$]*\s*\(", "\n".join(lines))
+        )
         has_unbounded_while = any(re.search(r"\bwhile\b", lines[i], re.I) for i in loop_lines)
 
         if has_recursion and max_depth >= 2:
@@ -77,13 +93,31 @@ class MultiLanguageComplexityEstimator:
         else:
             time_complexity = "O(1) (no clear loop/recursion pattern detected)"
 
-        space_complexity = "O(n) (allocation/collection pattern detected)" if has_allocation or has_recursion else "O(1) (no clear growing allocation detected)"
+        space_complexity = (
+            "O(n) (allocation/collection pattern detected)"
+            if has_allocation or has_recursion
+            else "O(1) (no clear growing allocation detected)"
+        )
         reasoning = [
-            f"Language: {extension.lstrip('.').upper() or 'unknown'}; scanned {len(lines)} lines using language-neutral lexical patterns.",
-            f"Detected {len(loop_lines)} loop/iteration construct(s); estimated maximum nesting depth: {max_depth}.",
-            "Function recursion was detected." if has_recursion else "No confident direct-recursion pattern was detected.",
-            "Collection/allocation patterns were detected." if has_allocation else "No clear growing collection/allocation pattern was detected.",
-            "while-loop termination depends on runtime data and cannot be proven by this scanner." if has_unbounded_while else "Loop bounds are not proven; input-size assumptions may change the real complexity.",
+            f"Language: {extension.lstrip('.').upper() or 'unknown'}; "
+            f"scanned {len(lines)} lines using language-neutral lexical patterns.",
+            f"Detected {len(loop_lines)} possible loop/iteration construct(s); "
+            f"estimated maximum nesting depth: {max_depth}.",
+            (
+                "Nesting and Big-O labels are lexical estimates; braces, indentation, "
+                "callbacks, comprehensions and language syntax can affect accuracy."
+            ),
+            "Function recursion was detected."
+            if has_recursion
+            else "No confident direct-recursion pattern was detected.",
+            "Collection/allocation patterns were detected."
+            if has_allocation
+            else "No clear growing collection/allocation pattern was detected.",
+            "while-loop termination depends on runtime data and cannot be proven by this scanner."
+            if has_unbounded_while
+            else (
+                "Loop bounds are not proven; input-size assumptions may change the real complexity."
+            ),
         ]
         return ComplexityEstimate(
             status=MetricStatus.ESTIMATED,
@@ -114,13 +148,14 @@ class MultiLanguageComplexityEstimator:
             inner_line = lines[inner]
             inner_indent = len(inner_line) - len(inner_line.lstrip())
             brace_ancestors = sum(
-                1 for outer in loop_lines
+                1
+                for outer in loop_lines
                 if outer < inner and "{" in lines[outer] and depths[inner] > depths[outer]
             )
             indent_ancestors = sum(
-                1 for outer in loop_lines
-                if outer < inner
-                and len(lines[outer]) - len(lines[outer].lstrip()) < inner_indent
+                1
+                for outer in loop_lines
+                if outer < inner and len(lines[outer]) - len(lines[outer].lstrip()) < inner_indent
             )
             best = max(best, 1 + brace_ancestors, 1 + indent_ancestors)
         return best

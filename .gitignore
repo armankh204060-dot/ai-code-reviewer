@@ -67,3 +67,8 @@ improvements_app.py
 
 # Pytest temporary files
 .pytest-tmp/
+
+# Local Gemini quota database
+data/gemini_usage.db
+data/gemini_usage.db-wal
+data/gemini_usage.db-shm

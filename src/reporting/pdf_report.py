@@ -104,6 +104,7 @@ def generate_pdf_report(report: ReviewReport) -> bytes:
     )
     _append_security(story, report, styles)
     _append_bug_findings(story, report, styles)
+    _append_universal_analysis(story, report, styles)
     _append_radon(story, report, styles)
 
     _append_complexity(story, report, styles)
@@ -150,6 +151,148 @@ def _append_security(
         Paragraph(
             "Note: Pattern-based checks only. This is not a complete security audit. "
             "Findings require manual verification.",
+            styles["Normal"],
+        )
+    )
+
+
+def _append_universal_analysis(
+    story: list[Flowable],
+    report: ReviewReport,
+    styles: StyleSheet1,
+) -> None:
+    """Append clearly labelled cross-language heuristic analysis to the PDF."""
+    result = report.universal_analysis or {}
+
+    story.append(
+        Paragraph("Universal Cross-Language Analysis", styles["ReportHeading"])
+    )
+
+    if not result:
+        story.append(
+            Paragraph("Universal analysis data is not available.", styles["Normal"])
+        )
+        return
+
+    status = str(result.get("status", "not available"))
+    analysis_kind = str(result.get("analysis_kind", "not specified"))
+
+    story.append(
+        Paragraph(
+            f"Status: {_paragraph_text(status)}; "
+            f"Analysis type: {_paragraph_text(analysis_kind)}",
+            styles["Normal"],
+        )
+    )
+
+    coverage_note = result.get("coverage_note")
+    if coverage_note:
+        story.append(
+            Paragraph(
+                f"<b>Coverage:</b> {_paragraph_text(str(coverage_note))}",
+                styles["BodyText"],
+            )
+        )
+
+    metrics = result.get("metrics", {})
+    if isinstance(metrics, dict) and metrics:
+        story.append(Paragraph("Code Metrics", styles["Heading3"]))
+        rows = [
+            [
+                Paragraph("<b>Metric</b>", styles["BodyText"]),
+                Paragraph("<b>Value</b>", styles["BodyText"]),
+            ]
+        ]
+        for key, value in list(metrics.items())[:30]:
+            rows.append(
+                [
+                    Paragraph(
+                        _paragraph_text(str(key).replace("_", " ").title()),
+                        styles["BodyText"],
+                    ),
+                    Paragraph(_paragraph_text(str(value)), styles["BodyText"]),
+                ]
+            )
+
+        table = Table(rows, colWidths=[3.5 * inch, 2.2 * inch], repeatRows=1)
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8EEF7")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), _ACCENT),
+                    ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#D5DCE5")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(table)
+        story.append(Spacer(1, 6))
+
+    findings = result.get("findings", [])
+    story.append(Paragraph("Heuristic Findings", styles["Heading3"]))
+
+    if isinstance(findings, list) and findings:
+        for finding in findings[:100]:
+            if not isinstance(finding, dict):
+                continue
+
+            finding_id = str(finding.get("id", "HEURISTIC_SIGNAL"))
+            severity = str(finding.get("severity", "unspecified"))
+            line = finding.get("line", "unavailable")
+            confidence = str(finding.get("confidence", "unspecified"))
+            message = str(finding.get("message", "No description available."))
+
+            story.append(
+                Paragraph(
+                    f"<b>{_paragraph_text(finding_id)}</b> "
+                    f"({_paragraph_text(severity)}, line {_paragraph_text(str(line))}, "
+                    f"{_paragraph_text(confidence)}): "
+                    f"{_paragraph_text(message)}",
+                    styles["BodyText"],
+                )
+            )
+        if len(findings) > 100:
+            story.append(
+                Paragraph("Additional findings omitted from this PDF.", styles["Normal"])
+            )
+    else:
+        story.append(
+            Paragraph("No matching heuristic findings detected.", styles["Normal"])
+        )
+
+    recommendations = result.get("recommendations", [])
+    story.append(Paragraph("Improvement Recommendations", styles["Heading3"]))
+
+    if isinstance(recommendations, list) and recommendations:
+        _append_list(
+            story,
+            [str(item) for item in recommendations[:50]],
+            styles,
+        )
+    else:
+        story.append(
+            Paragraph("No additional recommendations reported.", styles["Normal"])
+        )
+
+    score_note = result.get("score_note")
+    if score_note:
+        story.append(
+            Paragraph(
+                f"<b>Scoring note:</b> {_paragraph_text(str(score_note))}",
+                styles["BodyText"],
+            )
+        )
+
+    story.append(
+        Paragraph(
+            "Important: These are language-neutral lexical heuristics, not confirmed "
+            "bugs or vulnerabilities. They do not replace language-specific parsers, "
+            "compilers, linters, security audits, or runtime profiling. "
+            "Review findings manually.",
             styles["Normal"],
         )
     )

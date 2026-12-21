@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import ast
 import re
@@ -158,3 +158,135 @@ def scan_source(source_code: str, filename: str = "submitted_code.py") -> dict:
         ),
         "findings": [item.model_dump() for item in result.findings],
     }
+
+
+
+# AICR_SECURITY_UPGRADE_V2
+def _aicr_install_security_rules():
+    import re
+
+    from src.models import SecurityFinding, Severity
+
+    original = SecurityAnalyzer.analyze
+    if getattr(original, "_aicr_security_v2", False):
+        return
+
+    def make_severity():
+        for name in ("HIGH", "CRITICAL", "MEDIUM", "WARNING"):
+            if hasattr(Severity, name):
+                return getattr(Severity, name)
+        return list(Severity)[0]
+
+    def make_finding(values):
+        fields = getattr(SecurityFinding, "model_fields", {})
+        if not fields:
+            return None
+        data = {}
+        for name, field in fields.items():
+            if name in values:
+                data[name] = values[name]
+            elif field.is_required():
+                return None
+        try:
+            return SecurityFinding(**data)
+        except Exception:
+            return None
+
+    def enhanced(self, source_code, filename):
+        result = original(self, source_code, filename)
+        lines = str(source_code).splitlines()
+        findings = list(getattr(result, "findings", []) or [])
+        existing = set()
+
+        for item in findings:
+            existing.add((
+                str(getattr(item, "code", getattr(item, "rule_id", ""))),
+                getattr(item, "line", None)
+            ))
+
+        rules = [
+            (
+                "SHELL_TRUE",
+                re.compile(r"\bsubprocess\.(?:run|Popen|call|check_call|check_output)\s*\("),
+                re.compile(r"\bshell\s*=\s*True\b"),
+                "HIGH",
+                "Command execution uses shell=True. Untrusted input may cause command injection.",
+                "Use shell=False and pass command arguments as a list. Validate untrusted input."
+            ),
+            (
+                "UNSAFE_PICKLE",
+                re.compile(r"\bpickle\.(?:load|loads)\s*\("),
+                None,
+                "HIGH",
+                "Unsafe pickle deserialization detected. "
+            "Untrusted pickle data can execute arbitrary code.",
+                "Do not load untrusted pickle data. Prefer a safe data format such as JSON."
+            ),
+            (
+                "SQL_STRING_BUILD",
+                re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE)\b", re.IGNORECASE),
+                re.compile(r"(?:\+\s*[A-Za-z_]\w*|f[\"']|%\s*[A-Za-z_(]|\.format\s*\()"),
+                "HIGH",
+                "Possible SQL injection: SQL text appears to be built "
+            "using string interpolation or concatenation.",
+                "Use parameterized SQL queries instead of concatenating user-controlled values."
+            ),
+            (
+                "WEAK_HASH",
+                re.compile(r"\bhashlib\.(?:md5|sha1)\s*\("),
+                None,
+                "MEDIUM",
+                "Weak MD5/SHA-1 hashing detected. These are unsuitable for password storage.",
+                "For password storage use a dedicated password hashing "
+            "algorithm such as Argon2 or scrypt."
+            ),
+        ]
+
+        for number, line in enumerate(lines, 1):
+            clean = line.strip()
+            if not clean or clean.startswith(("#", "//", "/*", "*")):
+                continue
+
+            for code, trigger, required, level, message, fix in rules:
+                if not trigger.search(line):
+                    continue
+
+                if required is not None:
+                    if code == "SHELL_TRUE":
+                        window = "\n".join(lines[max(0, number - 2):min(len(lines), number + 7)])
+                        if not required.search(window):
+                            continue
+                    elif not required.search(line):
+                        continue
+
+                if (code, number) in existing:
+                    continue
+
+                finding = make_finding({
+                    "code": code,
+                    "rule_id": code,
+                    "category": "security",
+                    "title": code.replace("_", " ").title(),
+                    "message": message,
+                    "description": message,
+                    "severity": getattr(Severity, level, make_severity()),
+                    "line": number,
+                    "column": 1,
+                    "code_snippet": clean[:300],
+                    "confidence": "medium",
+                    "source": "heuristic",
+                    "suggested_fix": fix,
+                    "recommendation": fix,
+                })
+
+                if finding is not None:
+                    findings.append(finding)
+                    existing.add((code, number))
+
+        return result.model_copy(update={"findings": findings})
+
+    enhanced._aicr_security_v2 = True
+    SecurityAnalyzer.analyze = enhanced
+
+
+_aicr_install_security_rules()

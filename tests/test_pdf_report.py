@@ -160,6 +160,62 @@ def test_pdf_contains_all_report_sections_and_is_downloadable_bytes() -> None:
     assert b"-&gt;" not in page_text
 
 
+
+def test_pdf_contains_universal_analysis_section_and_heuristic_details() -> None:
+    report = make_report().model_copy(
+        update={
+            "universal_analysis": {
+                "status": "estimated",
+                "analysis_kind": "language-neutral lexical analysis",
+                "language": "py",
+                "coverage_note": "Cross-language metrics are heuristic.",
+                "metrics": {
+                    "total_lines": 42,
+                    "approx_function_declarations": 3,
+                    "potential_performance_findings": 1,
+                },
+                "findings": [
+                    {
+                        "id": "POTENTIAL_NESTED_LOOP",
+                        "severity": "medium",
+                        "line": 12,
+                        "confidence": "potential",
+                        "message": "Potential nested iteration detected.",
+                    }
+                ],
+                "recommendations": [
+                    "Inspect nested control flow and consider smaller functions."
+                ],
+                "score": None,
+                "score_note": (
+                    "No universal numeric score is calculated from heuristics."
+                ),
+            }
+        }
+    )
+
+    pdf = generate_pdf_report(report)
+    page_text = _decode_page_text(pdf)
+
+    assert pdf.startswith(b"%PDF-")
+    for section in (
+        b"Universal Cross-Language Analysis",
+        b"Code Metrics",
+        b"Total Lines",
+        b"42",
+        b"Heuristic Findings",
+        b"POTENTIAL_NESTED_LOOP",
+        b"Potential nested iteration detected.",
+        b"Improvement Recommendations",
+        b"Inspect nested control flow",
+        b"No universal numeric score",
+        b"not confirmed bugs or vulnerabilities",
+        b"Review findings",
+        b"manually.",
+    ):
+        assert section in page_text, f"Missing PDF content: {section!r}"
+
+
 def test_pdf_handles_disabled_ai_and_non_ascii_report_text() -> None:
     report = make_report().model_copy(
         update={
